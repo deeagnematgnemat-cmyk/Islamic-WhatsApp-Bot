@@ -14,6 +14,7 @@ import { sendSectionWithButtons, sendPackCard, sendImageCarousel, sendVideoCarou
 import { DlError, warmupYtdlp } from './lib/dl.js';
 import { buildMoreDownloadHandlers, MORE_COMMANDS, MORE_LINK_COMMANDS, MORE_HEAVY } from './moredl.js';
 import { cmdYtSearch } from './ytsearch.js';
+import { cmdSoundSticker, cmdSoundPack } from './soundsticker.js';
 
 const PACK = '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』';
 const AUTHOR = 'Eren Bot';
@@ -34,7 +35,7 @@ const norm = (s) => s.replace(/[أإآا]/g, 'ا');
 const COMMANDS = {
     // الملصقات
     'ملصق': ['s', 'ستكر'], 'دائري': ['round'], 'سرقة': ['steal'], 'لصورة': ['toimage', 'img'], 'ايموجي': ['emoji'],
-    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'متحرك': [], 'ملصقات': [],
+    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'متحرك': [], 'ملصقات': [], 'ملصق_صوتي': [], 'بحث_صوتي': [],
     // الصور
     'صور': [], 'صورة': ['image'], 'خلفية': ['wallpaper'], 'بنتريست': ['pinterest'], 'بروفايل': ['pfp'], 'انمي': ['anime'],
     'تحسين': ['enhance', 'تحسين_الصورة', 'جودة'], 'تحسين_4k': [], 'تغبيش': ['blur'], 'ابيض_اسود': ['bw'], 'ضغط': ['compress'], 'صيغة': ['convert'],
@@ -82,6 +83,8 @@ export const STICKER_SECTION = `🏷️ *قِـسْـمُ الـمَـلْـصَ
 > 😂 .ميم_ملصق <نص فوق> | <نص تحت> ↞ كتابة نص على الصورة وتحويلها لملصق ميم
 > ✂️ .حذف_خلفية ↞ إزالة خلفية الصورة (ملصق شفاف + PNG)
 > 🎨 .فلتر <النوع> ↞ فلاتر الصور: قديم • معكوس • بكسل • دافئ • بارد • حيوي • مرآة
+> 🔊 .ملصق_صوتي ↞ فيديو إلى ملصق له صوت
+> 🎧 .بحث_صوتي <اسم الشخصية> ↞ حزمة ملصقات صوتية متحركة للشخصية
 
 💡 أرسل الأمر مع الصورة أو رد على صورة/فيديو/ملصق.`;
 
@@ -1890,6 +1893,7 @@ const COOLDOWN = new Map();
 const HEAVY = new Set(['بحث_يوت', 'حزمة', 'متحرك', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'بحث_تيك', 'كلمات', 'لصوت']);
 for (const n of MORE_HEAVY) HEAVY.add(n);
 HEAVY.add('اكتب');
+HEAVY.add('ملصق_صوتي'); HEAVY.add('بحث_صوتي');
 let running = 0;
 // أوامر فيها تحميل/تحضير: يظهر لها عدّاد تقدم حي حتى يجهز الطلب
 const PROGRESS = new Set(['تخيل']);
@@ -1905,6 +1909,8 @@ async function sendSection(c, text) {
 const HANDLERS = {
     'صور': (c) => sendSection(c, IMAGE_SECTION), 'ملصقات': (c) => sendSection(c, STICKER_SECTION), 'تحميل': (c) => sendSection(c, DOWNLOAD_SECTION), 'بحث_يوت': dlSafe((c) => cmdYtSearch(c, quotedText(c))), 'ذكاء': (c) => sendSection(c, AI_SECTION),
     'ملصق': (c) => cmdSticker(c, 'ملصق'), 'دائري': (c) => cmdSticker(c, 'دائري'),
+    'ملصق_صوتي': (c) => cmdSoundSticker(c, { getTarget, download, makeSticker: (b, quality) => makeSticker(b, StickerTypes.DEFAULT, { quality }) }),
+    'بحث_صوتي': (c) => cmdSoundPack(c, { makeSticker: (b, quality) => makeSticker(b, StickerTypes.DEFAULT, { quality }), translate: gtranslate, busy: PACK_BUSY }),
     'سرقة': cmdSteal, 'لصورة': cmdToImage, 'ايموجي': cmdEmoji, 'كتابة': cmdText, 'باك': cmdPackImages, 'حزمة': cmdCharPack, 'متحرك': cmdAnimPack, 
     'صورة': (c) => cmdImageSearch(c, 'صورة'), 'بنتريست': (c) => cmdImageSearch(c, 'بنتريست'), 'خلفية': (c) => cmdImageSearch(c, 'خلفية'), 'بروفايل': (c) => cmdImageSearch(c, 'بروفايل'),
     'انمي': cmdAnimeImg, 'تحسين': cmdEnhance, 'تحسين_4k': cmdEnhance4k, 'تغبيش': cmdBlur, 'ابيض_اسود': cmdBW, 'ضغط': cmdCompress, 'صيغة': cmdFormat,
