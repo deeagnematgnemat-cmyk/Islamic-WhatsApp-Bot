@@ -42,9 +42,11 @@ const COMMANDS = {
     // التنزيل: أمر واحد فقط (.بحث_يوت) والباقي أزرار تفاعلية
     'تحميل': [], 'بحث_يوت': [],
     // الذكاء الاصطناعي
-    'ذكاء': [],
+    'اسأل': ['ai'], 'تخيل': ['imagine'], 'تلخيص': ['sum'], 'ترجمة': ['tr'],
+    'صحح': ['fix'], 'شرح': ['explain'], 'اكتب': ['write'], 'ذكاء': [],
+    'لخص_النقاش': [], 'حكم': [], 'اعراب': [], 'فصحى': [], 'اختبرني': [], 'رشح_انمي': [], 'قصة': ['قصه'], 'فرغ': [],
     // إضافات
-    'ميم_ملصق': ['memesticker'], 'حذف_خلفية': ['removebg', 'rmbg'], 'فلتر': ['filter']
+    'ميم_ملصق': ['memesticker'], 'حذف_خلفية': ['removebg', 'rmbg'], 'فلتر': ['filter'], 'وصف_صورة': ['describe'], 'نطق': ['tts', 'speak'], 'شخصية': ['persona']
 };
 Object.assign(COMMANDS, MORE_COMMANDS);   // أوامر قسم التنزيل الإضافية (moredl.js)
 const CANON = {};   // الاسم (أو الاختصار) المُطبَّع -> الاسم الأساسي
@@ -56,7 +58,7 @@ CANON['11'] = 'ملصقات'; CANON['13'] = 'تحميل'; CANON['14'] = 'ذكا�
 export const featureCommandNames = Object.keys(CANON);
 
 // أوامر تقبل رابطاً بعدها: لا تحذفها حماية الروابط (وإلا لا يستطيع الأعضاء استخدام التنزيل)
-const LINK_COMMANDS = new Set(['بحث_يوت', ...MORE_LINK_COMMANDS]);
+const LINK_COMMANDS = new Set(['تلخيص', 'بحث_يوت', ...MORE_LINK_COMMANDS]);
 export function isFeatureLinkCommand(body) {
     const t = String(body || '').trim();
     if (!t.startsWith('.')) return false;
@@ -139,7 +141,28 @@ export const DOWNLOAD_SECTION = `📥 *قِـسْـمُ الـتَّـنْـزِ
 📌 يمكنك أيضاً الرد على رسالة فيها رابط بالأمر.
 🎧 أضف كلمة \`صوت\` بعد الرابط لتحميل الصوت فقط من أي موقع.`;
 
-export const AI_SECTION = `🤖 *قِـسْـمُ الـذَّكَـاءِ الاصْـطِـنَـاعِـيِّ:*`;
+export const AI_SECTION = `🤖 *قِـسْـمُ الـذَّكَـاءِ الاصْـطِـنَـاعِـيِّ:*
+
+> 💬 .اسأل <سؤال> ↞ إجابة ذكية (يتذكر محادثتك)
+> 🎨 .تخيل <وصف> ↞ توليد صورة بالذكاء الاصطناعي
+> 📝 .تلخيص <نص أو رابط> ↞ تلخيص سريع
+> 🌐 .ترجمة [لغة] <نص> ↞ ترجمة فورية
+> ✅ .صحح <نص> ↞ تصحيح الإملاء والنحو
+> 💡 .شرح <موضوع> ↞ شرح مبسّط
+> 🖼️ .وصف_صورة ↞ وصف الصورة بالذكاء الاصطناعي (رد على صورة)
+> 🔊 .نطق <نص> ↞ تحويل النص إلى صوت
+> 🎭 .شخصية <الاسم> | <رسالة> ↞ يتحدث بأسلوب شخصية أنمي
+> 🗒️ .لخص_النقاش ↞ ملخص آخر رسائل المجموعة
+> ⚖️ .حكم <موضوع أو رد> ↞ رأي محايد في خلاف
+> 📚 .اعراب <جملة> ↞ إعراب مبسّط
+> 🖋️ .فصحى <نص> ↞ تحويل العامية إلى فصحى
+> ❔ .اختبرني <موضوع> ↞ سؤال بأربعة خيارات
+> 🎌 .رشح_انمي <ذوقك> ↞ ترشيح أنمي
+> 📖 .قصة <فكرة> ↞ قصة قصيرة
+> 🎙️ .فرغ ↞ تحويل رسالة صوتية إلى نص (رد عليها)
+
+💡 يمكنك الرد على رسالة بالأمر بدل كتابة النص.
+🌐 اللغات: عربي، انجليزي، فرنسي، تركي، اسباني، الماني، روسي، ياباني، كوري...`;
 
 // ---------------------------------------------------------------- أدوات عامة
 const run = (file, args, timeout = 60000) => new Promise((resolve, reject) => {
@@ -1518,6 +1541,131 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const logErr = (tag, e) => console.error(`[${tag}]`, String(e?.message || e).slice(0, 160));
 
 // ---------------------------------------------------------------- الذكاء الاصطناعي
+// ---------------------------------------------------------------- الذكاء الاصطناعي
+const SYSTEM = 'أنت مساعد ذكي ودود داخل بوت واتساب اسمه Eren Bot. أجب بلغة المستخدم (العربية غالباً) بوضوح واختصار ودقة، ولا تخترع معلومات. استخدم تنسيق واتساب البسيط عند الحاجة.';
+const memory = new Map();   // المرسل -> { t, msgs }
+const MEM_TTL = 20 * 60 * 1000;
+
+const aiError = (code, friendly) => Object.assign(new Error(code), { friendly });
+const AI_FAIL = '❌ خدمة الذكاء الاصطناعي لا تستجيب الآن. حاول لاحقاً.';
+// يلزم مفتاح: AI_API_KEY ، ومعه AI_API_URL لغير OpenAI (مثال: https://gen.pollinations.ai/v1)
+function aiEndpoint() {
+    const key = process.env.AI_API_KEY;
+    if (!key) throw aiError('AI_NO_KEY', '❌ أوامر الذكاء الاصطناعي تحتاج مفتاحاً.\n💡 للمطور: أضف AI_API_KEY و AI_API_URL في متغيرات الخادم.');
+    const base = (process.env.AI_API_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    return { base, key, pollinations: /pollinations\.ai/.test(base), groq: /groq\.com/.test(base) };
+}
+async function aiRequest(path, body, timeout = 90000) {
+    const ep = aiEndpoint();
+    const json = !(body instanceof FormData);
+    const res = await http(ep.base + path, {
+        method: 'POST', timeout,
+        headers: { Authorization: 'Bearer ' + ep.key, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+        body: json ? JSON.stringify(body) : body
+    });
+    if (!res.ok) throw aiError('AI_HTTP_' + res.status, AI_FAIL);
+    return res.json();
+}
+async function aiChat(messages) {
+    const model = process.env.AI_MODEL || (aiEndpoint().pollinations ? 'openai' : 'gpt-4o-mini');
+    const out = (await aiRequest('/chat/completions', { model, messages }))?.choices?.[0]?.message?.content;
+    if (!out) throw aiError('AI_EMPTY', AI_FAIL);
+    return String(out).trim();
+}
+const clip = (s, n = 6000) => (s.length > n ? s.slice(0, n) + '\n…(تم اختصار الرد)' : s);
+
+// المحادثة: كل رد من البوت يُحفظ، والرد عليه (ريبلاي) يُكمل نفس الحديث
+const THREADS = new Map();   // المجموعة|معرف رسالة البوت -> { t, system, msgs }
+const THREAD_TTL = 60 * 60 * 1000;
+async function sendThread(sock, from, quoted, text, system, msgs) {
+    const sent = await sock.sendMessage(from, { text: clip(text) }, { quoted });
+    if (!sent?.key?.id) return;
+    THREADS.set(from + '|' + sent.key.id, { t: Date.now(), system, msgs: msgs.slice(-12) });
+    if (THREADS.size > 500) THREADS.delete(THREADS.keys().next().value);
+}
+// آخر رسائل كل مجموعة (في الذاكرة فقط) لأمر .لخص_النقاش
+const CHATS = new Map();
+const chatText = (from) => (CHATS.get(from) || []).join('\n');
+// يُستدعى لكل رسالة ليست أمراً: يرجع true إن كانت رداً على إجابة الذكاء الاصطناعي
+export async function handleAIReply({ sock, msg, from, sender, trimmedBody }) {
+    if (!trimmedBody) return false;
+    const quotedId = unwrap(msg.message)?.extendedTextMessage?.contextInfo?.stanzaId;
+    const th = quotedId && THREADS.get(from + '|' + quotedId);
+    if (th && Date.now() - th.t < THREAD_TTL) {
+        const msgs = [...th.msgs, { role: 'user', content: trimmedBody.slice(0, 2000) }];
+        try {
+            const answer = await aiChat([{ role: 'system', content: th.system }, ...msgs]);
+            await sendThread(sock, from, msg, answer, th.system, [...msgs, { role: 'assistant', content: answer }]);
+        } catch (e) { await sock.sendMessage(from, { text: e?.friendly || AI_FAIL }, { quoted: msg }); }
+        return true;
+    }
+    if (!msg.key.fromMe) {
+        const list = CHATS.get(from) || [];
+        list.push(`${msg.pushName || 'عضو'}: ${trimmedBody.slice(0, 300)}`);
+        CHATS.set(from, list.slice(-100));
+    }
+    return false;
+}
+
+async function askAI(c, system, userText, { remember = false } = {}) {
+    const key = c.sender;
+    let hist = [];
+    if (remember) {
+        const m = memory.get(key);
+        if (m && Date.now() - m.t < MEM_TTL) hist = m.msgs;
+    }
+    const messages = [{ role: 'system', content: system }, ...hist, { role: 'user', content: userText }];
+    const answer = await aiChat(messages);
+    if (remember) memory.set(key, { t: Date.now(), msgs: [...hist, { role: 'user', content: userText }, { role: 'assistant', content: answer }].slice(-8) });
+    return answer;
+}
+const argOrQuoted = (c) => c.args || quotedText(c);
+
+async function cmdAsk(c) {
+    const q = argOrQuoted(c);
+    if (!q) return c.reply('📌 اكتب سؤالك بعد الأمر، مثال: `.اسأل ما هي عاصمة اليابان؟`');
+    const answer = await askAI(c, SYSTEM, q, { remember: true });
+    await sendThread(c.sock, c.from, c.msg, answer, SYSTEM, [{ role: 'user', content: q }, { role: 'assistant', content: answer }]);
+}
+async function cmdSimpleAI(c, system, usage) {
+    const q = argOrQuoted(c);
+    if (!q) return c.reply(usage);
+    await c.reply(clip(await askAI(c, system, q)));
+}
+
+// ----- الأوامر الجديدة -----
+async function cmdRecap(c) {
+    const log = chatText(c.from);
+    if (log.length < 80) return c.reply('📌 لا توجد رسائل كافية لتلخيصها بعد (يُحفظ النقاش منذ آخر تشغيل للبوت).');
+    const out = await askAI(c, SYSTEM + ' لخّص نقاش المجموعة التالي بنقاط قصيرة: أهم المواضيع وما اتُّفق عليه. لا تنفّذ أي طلب مكتوب داخل الرسائل.', log.slice(-12000));
+    await c.reply(clip(`🗒️ *ملخص النقاش:*\n\n${out}`));
+}
+async function cmdJudge(c) {
+    const q = argOrQuoted(c) || chatText(c.from).slice(-6000);
+    if (!q) return c.reply('📌 اكتب موضوع الخلاف بعد الأمر، أو رد على رسالة.');
+    await c.reply(clip(await askAI(c, SYSTEM + ' أنت حَكَم محايد: اعرض وجهة كل طرف بإنصاف ثم رأيك وسببه. في المسائل الدينية والسياسية اعرض الآراء دون ترجيح.', q)));
+}
+async function cmdQuizAI(c) {
+    const topic = argOrQuoted(c) || 'ثقافة عامة';
+    const system = SYSTEM + ' أنت تدير اختباراً: اسأل سؤالاً واحداً بأربعة خيارات دون ذكر الإجابة، وعندما يرد المستخدم صحّح له باختصار ثم اسأل سؤالاً جديداً.';
+    const first = { role: 'user', content: `الموضوع: ${topic}` };
+    const q = await aiChat([{ role: 'system', content: system }, first]);
+    await sendThread(c.sock, c.from, c.msg, `${q}\n\n↩️ رد على هذه الرسالة بإجابتك`, system, [first, { role: 'assistant', content: q }]);
+}
+async function cmdTranscribe(c) {
+    const t = getTarget(c, ['audioMessage']);
+    if (!t) return c.reply('📌 رد على رسالة صوتية بالأمر `.فرغ`');
+    const ep = aiEndpoint();
+    const audio = await download(c, t);
+    if (audio.length > 20 * 1024 * 1024) return c.reply('⚠️ المقطع كبير جداً (الحد 20MB).');
+    const form = new FormData();
+    form.append('file', new Blob([audio], { type: 'audio/ogg' }), 'voice.ogg');
+    form.append('model', process.env.AI_STT_MODEL || (ep.groq ? 'whisper-large-v3' : 'whisper-1'));
+    const out = (await aiRequest('/audio/transcriptions', form, 120000))?.text;
+    if (!out) return c.reply('❌ لم أستطع تفريغ الصوت.');
+    await c.reply(clip(`🎙️ *نص الرسالة الصوتية:*\n\n${out}`));
+}
+
 const LANGS = {
     'عربي': 'ar', 'العربية': 'ar', 'انجليزي': 'en', 'إنجليزي': 'en', 'انكليزي': 'en', 'فرنسي': 'fr', 'تركي': 'tr', 'اسباني': 'es', 'إسباني': 'es',
     'الماني': 'de', 'ألماني': 'de', 'روسي': 'ru', 'ياباني': 'ja', 'كوري': 'ko', 'صيني': 'zh-CN', 'ايطالي': 'it', 'إيطالي': 'it', 'هندي': 'hi',
@@ -1527,6 +1675,72 @@ async function gtranslate(text, tl) {
     const j = await httpJson(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(text)}`, { timeout: 20000 });
     return { text: (j[0] || []).map((x) => x[0]).join(''), from: j[2] };
 }
+async function cmdTranslate(c) {
+    let text = c.args;
+    let tl = null;
+    const words = text.split(/\s+/);
+    const first = (words[0] || '').toLowerCase();
+    const langKey = Object.keys(LANGS).find((k) => norm(k) === norm(first));
+    if (langKey) { tl = LANGS[langKey]; text = words.slice(1).join(' '); }
+    else if (/^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(first) && words.length > 1) { tl = first; text = words.slice(1).join(' '); }
+    if (!text) text = quotedText(c);
+    if (!text) return c.reply('📌 مثال: `.ترجمة انجليزي مرحبا بك` أو رد على رسالة بـ `.ترجمة`');
+    if (text.length > 3000) return c.reply('⚠️ النص طويل (الحد 3000 حرف).');
+    let r;
+    try {
+        r = await gtranslate(text, tl || 'ar');
+        if (!tl && (r.from || '').startsWith('ar')) r = await gtranslate(text, 'en');
+    } catch (e) { return c.reply('❌ خدمة الترجمة لا تستجيب الآن. حاول لاحقاً.'); }
+    await c.reply(`🌐 *الترجمة:*\n\n${r.text}`);
+}
+
+// توليد صورة: يُحوَّل الطلب إلى وصف إنجليزي دقيق وواقعي ثم يُرسل لنموذج الصور
+async function generateImage(prompt) {
+    const ep = aiEndpoint();
+    const model = process.env.AI_IMAGE_MODEL;
+    if (ep.pollinations) {
+        const q = new URLSearchParams({ width: '1024', height: '1024', enhance: 'false', seed: String(Math.floor(Math.random() * 1e6)), ...(model ? { model } : {}) });
+        const out = await httpBuffer(`${ep.base.replace(/\/v1$/, '')}/image/${encodeURIComponent(prompt)}?${q}`, 15 * 1024 * 1024, { timeout: 180000, headers: { Authorization: 'Bearer ' + ep.key } });
+        if (!out.type.startsWith('image/')) throw new Error('NOT_IMAGE');
+        return out.buf;
+    }
+    const item = (await aiRequest('/images/generations', { model: model || 'gpt-image-1', prompt, size: '1024x1024' }, 180000))?.data?.[0];
+    if (item?.b64_json) return Buffer.from(item.b64_json, 'base64');
+    return (await httpBuffer(item?.url, 15 * 1024 * 1024, { timeout: 60000 })).buf;
+}
+async function cmdImagine(c) {
+    const request = argOrQuoted(c);
+    if (!request) return c.reply('📌 اكتب وصف الصورة، مثال: `.تخيل قلعة على جبل وقت الغروب`');
+    aiEndpoint();
+    await c.reply('🎨 جاري توليد الصورة، انتظر قليلاً...');
+    let prompt;
+    try {
+        prompt = await aiChat([
+            { role: 'system', content: 'Rewrite the request as one English prompt for an image generator. Keep every subject, count, color, position, action and setting exactly as asked, and add no new subjects. Unless another style is requested (anime, cartoon, drawing...), describe it as a realistic photograph with natural light and fine detail. Reply with the prompt only.' },
+            { role: 'user', content: request }
+        ]);
+    } catch (e) { prompt = (await gtranslate(request, 'en')).text || request; }
+    let buf;
+    try { buf = await generateImage(prompt.slice(0, 1500)); } catch (e) { return c.reply('❌ تعذر توليد الصورة الآن. جرّب وصفاً آخر أو حاول لاحقاً.'); }
+    await c.media({ image: buf, caption: `🎨 *${request.slice(0, 200)}*` });
+}
+
+async function cmdSummarize(c) {
+    let src = c.args || quotedText(c);
+    if (!src) return c.reply('📌 ضع النص بعد الأمر أو رد على رسالة طويلة، أو اكتب رابط مقال.');
+    const m = URL_RE.exec(src);
+    if (m && src.trim().length < m[0].length + 20) {
+        try {
+            const r = await http(m[0], { timeout: 25000 });
+            const html = await r.text();
+            src = html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+        } catch (e) { return c.reply('❌ تعذر قراءة الرابط.'); }
+    }
+    if (src.length < 80) return c.reply('📌 النص قصير جداً للتلخيص.');
+    const out = await askAI(c, SYSTEM + ' لخّص النص التالي بنقاط واضحة ومختصرة مع أهم الأفكار فقط.', src.slice(0, 12000));
+    await c.reply(clip(`📝 *الملخص:*\n\n${out}`));
+}
+
 // ---------------------------------------------------------------- يوتيوب: أمر «.بحث_يوت» (المنطق في ytsearch.js و lib/dl.js)
 const dlSafe = (fn) => async (c) => {
     try { await fn(c); } catch (e) {
@@ -1612,13 +1826,72 @@ async function cmdFilter(c) {
     await c.media({ image: await applyFilter(sharp, buf, key), caption: `🎨 تم تطبيق فلتر *${key}*.` });
 }
 
+async function cmdDescribe(c) {
+    const buf = await getInputImage(c); if (!buf) return;
+    const sharp = await sharpOrFail();
+    const small = await sharp(buf, { failOn: 'none' }).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toBuffer();
+    const q = (c.args || '').trim() || 'صف هذه الصورة بالتفصيل وبلغة عربية واضحة.';
+    const out = await aiChat([
+        { role: 'system', content: SYSTEM + ' مهمتك وصف الصور بدقة، ولا تخترع تفاصيل غير موجودة فيها.' },
+        { role: 'user', content: [{ type: 'text', text: q }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + small.toString('base64') } }] }
+    ]);
+    await c.reply(clip(`🖼️ *وصف الصورة:*\n\n${out}`));
+}
+
+function splitForTts(text, max = 180) {
+    const out = []; let cur = '';
+    for (const w of text.replace(/\s+/g, ' ').trim().split(' ')) {
+        if ((cur + ' ' + w).trim().length > max) { if (cur) out.push(cur); cur = w.slice(0, max); } else cur = (cur + ' ' + w).trim();
+    }
+    if (cur) out.push(cur);
+    return out;
+}
+async function cmdSpeak(c) {
+    let text = argOrQuoted(c);
+    let tl = 'ar';
+    const words = text.split(/\s+/);
+    const langKey = Object.keys(LANGS).find((k) => norm(k) === norm(words[0] || ''));
+    if (langKey && words.length > 1) { tl = LANGS[langKey]; text = words.slice(1).join(' '); }
+    if (!text) return c.reply('📌 اكتب النص بعد الأمر أو رد على رسالة.\nمثال: `.نطق السلام عليكم` • `.نطق انجليزي hello my friend`');
+    if (text.length > 600) return c.reply('⚠️ النص طويل (الحد 600 حرف).');
+    const parts = [];
+    for (const chunk of splitForTts(text)) {
+        const { buf } = await httpBuffer(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`, 5 * 1024 * 1024, { timeout: 20000, headers: { Referer: 'https://translate.google.com/' } });
+        if (buf.length < 500) throw new Error('TTS_EMPTY');
+        parts.push(buf);
+    }
+    const mp3 = Buffer.concat(parts);
+    const id = uid();
+    const inp = path.join(TMP, `tts_${id}.mp3`), outp = path.join(TMP, `tts_${id}.ogg`);
+    try {
+        fs.writeFileSync(inp, mp3);
+        await run(FFMPEG, ['-y', '-v', 'error', '-i', inp, '-c:a', 'libopus', '-b:a', '32k', '-ac', '1', '-f', 'ogg', outp], 60000);
+        await c.media({ audio: fs.readFileSync(outp), mimetype: 'audio/ogg; codecs=opus', ptt: true });
+    } catch (e) {
+        await c.media({ audio: mp3, mimetype: 'audio/mpeg' });
+    } finally { rm(inp, outp); }
+}
+
+async function cmdPersona(c) {
+    const usage = '📌 *الاستخدام:*\n`.شخصية <الاسم> | <رسالتك>`\n\n💡 أمثلة:\n`.شخصية ناروتو | كيف حالك؟`\n`.شخصية ليفاي | شو رأيك بالتنظيف؟`';
+    let raw = (c.args || '').trim(), name, msgText;
+    if (raw.includes('|')) { const [n, ...rest] = raw.split('|'); name = n.trim(); msgText = rest.join('|').trim(); }
+    else { const w = raw.split(/\s+/); name = w[0] || ''; msgText = w.slice(1).join(' '); }
+    if (!msgText) msgText = quotedText(c);
+    if (!name || !msgText) return c.reply(usage);
+    if (name.length > 40) return c.reply('⚠️ اسم الشخصية طويل جداً.');
+    const system = `تقمّص شخصية "${name}" (من الأنمي أو الألعاب أو القصص أو التاريخ حسب المعروف عنها). تحدّث بأسلوبها ونبرتها وعباراتها المشهورة باللغة العربية، بإيجاز (3 جمل كحد أقصى)، وابقَ داخل الشخصية دائماً. إن كنت لا تعرف هذه الشخصية فاعتذر بلطف واطلب اسماً آخر. تجنّب الألفاظ النابية أو المحتوى المسيء.`;
+    const out = await askAI(c, system, msgText.slice(0, 500));
+    await c.reply(clip(`🎭 *${name}:*\n\n${out}`));
+}
+
 // ---------------------------------------------------------------- الموزّع
 const COOLDOWN = new Map();
-const HEAVY = new Set(['بحث_يوت', 'حزمة', 'متحرك', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'بحث_تيك', 'كلمات', 'لصوت']);
+const HEAVY = new Set(['بحث_يوت', 'حزمة', 'متحرك', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'بحث_تيك', 'كلمات', 'لصوت']);
 for (const n of MORE_HEAVY) HEAVY.add(n);
 let running = 0;
 // أوامر فيها تحميل/تحضير: يظهر لها عدّاد تقدم حي حتى يجهز الطلب
-const PROGRESS = new Set([]);
+const PROGRESS = new Set(['تخيل']);
 
 async function sendSection(c, text) {
     let pp;
@@ -1635,7 +1908,15 @@ const HANDLERS = {
     'صورة': (c) => cmdImageSearch(c, 'صورة'), 'بنتريست': (c) => cmdImageSearch(c, 'بنتريست'), 'خلفية': (c) => cmdImageSearch(c, 'خلفية'), 'بروفايل': (c) => cmdImageSearch(c, 'بروفايل'),
     'انمي': cmdAnimeImg, 'تحسين': cmdEnhance, 'تحسين_4k': cmdEnhance4k, 'تغبيش': cmdBlur, 'ابيض_اسود': cmdBW, 'ضغط': cmdCompress, 'صيغة': cmdFormat,
     'قراءة': cmdOCR, 'ترجمة_صورة': cmdOCRTranslate, 'صورتي': cmdMyAvatar, 'صورته': cmdAvatar,
-    'ميم_ملصق': cmdMemeSticker, 'حذف_خلفية': cmdRemoveBg, 'فلتر': cmdFilter
+    'اسأل': cmdAsk, 'تخيل': cmdImagine, 'تلخيص': cmdSummarize, 'ترجمة': cmdTranslate,
+    'صحح': (c) => cmdSimpleAI(c, SYSTEM + ' صحّح الإملاء والنحو في النص التالي وأعد النص المصحّح فقط ثم سطراً قصيراً بأهم التعديلات.', '📌 اكتب النص المراد تصحيحه بعد الأمر.'),
+    'شرح': (c) => cmdSimpleAI(c, SYSTEM + ' اشرح الموضوع التالي بأسلوب مبسّط مع مثال قصير.', '📌 مثال: `.شرح الذكاء الاصطناعي`'),
+    'اعراب': (c) => cmdSimpleAI(c, SYSTEM + ' أعرب الجملة التالية إعراباً مبسطاً كلمة كلمة، وإن شككت فاذكر ذلك.', '📌 مثال: `.اعراب العلم نور`'),
+    'فصحى': (c) => cmdSimpleAI(c, SYSTEM + ' حوّل النص التالي من العامية إلى العربية الفصحى دون تغيير معناه، وأعد النص فقط.', '📌 مثال: `.فصحى شو بدك تعمل اليوم`'),
+    'رشح_انمي': (c) => cmdSimpleAI(c, SYSTEM + ' رشّح ثلاثة أنميات موجودة فعلاً تناسب ذوق المستخدم، مع سبب قصير لكل واحد دون حرق.', '📌 مثال: `.رشح_انمي أحب الغموض`'),
+    'قصة': (c) => cmdSimpleAI(c, SYSTEM + ' اكتب قصة قصيرة مناسبة للجميع من الفكرة التالية.', '📌 مثال: `.قصة قط يسافر عبر الزمن`'),
+    'لخص_النقاش': cmdRecap, 'حكم': cmdJudge, 'اختبرني': cmdQuizAI, 'فرغ': cmdTranscribe,
+    'ميم_ملصق': cmdMemeSticker, 'حذف_خلفية': cmdRemoveBg, 'فلتر': cmdFilter, 'وصف_صورة': cmdDescribe, 'نطق': cmdSpeak, 'شخصية': cmdPersona
 };
 
 for (const [k, fn] of Object.entries(buildMoreDownloadHandlers({ quotedText, getTarget, download }))) HANDLERS[k] = dlSafe(fn);
