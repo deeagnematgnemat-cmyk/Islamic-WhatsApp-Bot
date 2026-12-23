@@ -10,7 +10,7 @@ import os from 'os';
 import http from 'http';
 import { initSubBots, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks } from './subbot.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
-import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages } from './features.js';
+import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand } from './tools.js';
 import { handleIslamicCommand, normalizeIslamicCmd, islamicCommandNames, setupIslamicReminders } from './islamic.js';
 import { buildTopImage } from './topimage.js';
@@ -1812,6 +1812,7 @@ if (isGroup && !isSenderAdmin && !isSenderDev) {
 
 if (privateBlocked) return;
 
+if (isGroup && !trimmedBody.startsWith('.') && await handleAIReply({ sock, msg, from, sender, trimmedBody })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleAnimeAnswer({ sock, msg, from, sender, isGroup, trimmedBody, bank: animeBank })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleExtrasAnswer({ sock, msg, from, sender, trimmedBody, bank: animeBank, sendBotMessage })) return;
 
