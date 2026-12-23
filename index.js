@@ -598,10 +598,14 @@ return groupSettings[groupId];
 
 // استبدال علامة المنشن في نص الترحيب/التوديع المخصص (@العضو أو @منشن أو @user)، وإن لم توجد تُضاف منشن للعضو في آخر النص
 function applyMemberMention(text, user) {
-const tag = '@' + user.split('@')[0];
-const re = /@(العضو|منشن|user)/g;
-if (re.test(text)) return text.replace(/@(العضو|منشن|user)/g, () => tag);
-return text + '\n\n' + tag;
+    const tag = '@' + user.split('@')[0];
+    // تُقبل العلامة حتى لو كانت مزخرفة (تطويل/تشكيل) أو بينها رموز اتجاه مخفية أو مسافة
+    const gap = '[\\u0640\\u064B-\\u065F\\u0670\\u200B-\\u200F\\u061C\\u202A-\\u202E\\u2066-\\u2069]*';
+    const word = (w) => [...w].join(gap);
+    const names = `(?:${word('العضو')}|${word('منشن')}|user)`;
+    const marker = `[@＠]${gap} ?${gap}${names}|${word('العضو')}${gap}[@＠]`;
+    if (new RegExp(marker, 'i').test(text)) return text.replace(new RegExp(marker, 'gi'), () => tag);
+    return text + '\n\n' + tag;
 }
 function persistWelcome(groupId) {
 const g = getGroupSetting(groupId);
