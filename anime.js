@@ -1,5 +1,6 @@
 // ============ anime.js : ألعاب وفعاليات الأنمي (مافيا، برا السالفة، مسابقات، صور...) ============
 import { QUIZ, EMOJI_PUZZLES, CHARACTERS, BARA_WORDS } from './animeData.js';
+import { cropAnimeEyes } from './animeface.js';
 import { sendImageWithQuickReply, sendSelectList } from './menu.js';
 import { GUESS_ANIME, GUESS_CHARS, guessEval, guessIsAsk, guessAI, guessNz } from './guessData.js';
 
@@ -114,49 +115,42 @@ export function withdrawAnime(from) {
     return done;
 }
 
-// ---------------------------------------------------------------- جلب الصور (Pinterest ثم Bing ثم Jikan)
+// ---------------------------------------------------------------- جلب الصور (صور الشخصية نفسها من MyAnimeList ثم AniList)
 async function axiosLib() { return (await import('axios')).default; }
-async function pinUrls(q) {
-    const urls = [];
-    try {
-        const axios = await axiosLib();
-        const data = JSON.stringify({ options: { isPrefetch: false, query: q, scope: 'pins', no_fetch_context_on_resource: false }, context: {} });
-        const src = `/search/pins/?q=${encodeURIComponent(q)}&rs=typed`;
-        const r = await axios.get(`https://www.pinterest.com/resource/BaseSearchResource/get/?source_url=${encodeURIComponent(src)}&data=${encodeURIComponent(data)}`, {
-            timeout: 20000,
-            headers: { 'User-Agent': UA, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-Pinterest-Source-Url': src, 'X-Pinterest-AppState': 'active' }
-        });
-        for (const it of (r.data?.resource_response?.data?.results || [])) {
-            const u = it?.images?.orig?.url || it?.images?.['736x']?.url;
-            if (u && !urls.includes(u)) urls.push(u);
-        }
-    } catch (e) { /* ننتقل للمصدر التالي */ }
-    return urls;
+// توحيد كتابة الأسماء اليابانية (Gokuu = Goku ، Joutarou = Jotaro)
+const nameTokens = (s) => String(s || '').toLowerCase().replace(/ou/g, 'o').replace(/uu/g, 'u').replace(/oo/g, 'o').split(/[^a-z0-9]+/).filter(Boolean);
+// 2 = الاسم مطابق ، 1 = جزء منه مطابق ، 0 = شخصية أخرى
+function nameScore(wanted, got) {
+    const a = nameTokens(wanted), b = nameTokens(got);
+    if (!a.length || !b.length) return 0;
+    const inA = b.every((t) => a.includes(t)), inB = a.every((t) => b.includes(t));
+    return inA && inB ? 2 : (inA || inB ? 1 : 0);
 }
-async function bingUrls(q) {
-    const urls = [];
-    try {
-        const axios = await axiosLib();
-        const r = await axios.get(`https://www.bing.com/images/async?q=${encodeURIComponent(q)}&first=0&count=50&mmasync=1&adlt=strict&qft=${encodeURIComponent('+filterui:imagesize-large')}`, { timeout: 20000, headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' } });
-        for (const m of String(r.data).matchAll(/murl&quot;:&quot;(https?:.+?)&quot;/g)) {
-            const u = m[1].replace(/&amp;/g, '&');
-            if (/\.(jpe?g|png|webp)(\?|$)/i.test(u) && !urls.includes(u)) urls.push(u);
-        }
-    } catch (e) { /* ننتقل للمصدر التالي */ }
-    return urls;
-}
+// الأفضل مطابقةً، وعند التساوي الأشهر (القائمة مرتبة بالشهرة)
+const bestMatch = (name, list, nameOf) => list.map((x) => ({ x, s: nameScore(name, nameOf(x)) })).filter((m) => m.s).sort((p, q) => q.s - p.s)[0]?.x;
 async function jikanUrls(name) {
-    const urls = [];
     try {
         const axios = await axiosLib();
-        const s = await axios.get(`https://api.jikan.moe/v4/characters?q=${encodeURIComponent(name)}&limit=1`, { timeout: 15000 });
-        const id = s.data?.data?.[0]?.mal_id;
-        if (id) {
-            const p = await axios.get(`https://api.jikan.moe/v4/characters/${id}/pictures`, { timeout: 15000 });
-            for (const it of (p.data?.data || [])) { const u = it?.jpg?.image_url; if (u) urls.push(u); }
+        const words = String(name).split(/\s+/).filter((w) => w.length > 1).sort((a, b) => b.length - a.length);
+        for (const q of [...new Set([name, ...words])]) {
+            const s = await axios.get(`https://api.jikan.moe/v4/characters?q=${encodeURIComponent(q)}&order_by=favorites&sort=desc&limit=15`, { timeout: 15000 });
+            const hit = bestMatch(name, s.data?.data || [], (c) => c.name);
+            if (!hit) continue;
+            const p = await axios.get(`https://api.jikan.moe/v4/characters/${hit.mal_id}/pictures`, { timeout: 15000 });
+            return (p.data?.data || []).map((it) => it?.jpg?.image_url).filter(Boolean);
         }
-    } catch (e) { /* لا شيء */ }
-    return urls;
+    } catch (e) { /* ننتقل للمصدر التالي */ }
+    return [];
+}
+async function anilistUrls(name) {
+    try {
+        const axios = await axiosLib();
+        const query = 'query($s:String){Page(perPage:10){characters(search:$s,sort:FAVOURITES_DESC){name{full} image{large}}}}';
+        const r = await axios.post('https://graphql.anilist.co', { query, variables: { s: name } }, { timeout: 15000 });
+        const hit = bestMatch(name, r.data?.data?.Page?.characters || [], (c) => c.name?.full);
+        const u = hit?.image?.large;
+        return u && !u.includes('default.') ? [u] : [];
+    } catch (e) { return []; }
 }
 async function downloadImage(url) {
     const axios = await axiosLib();
@@ -167,18 +161,22 @@ async function downloadImage(url) {
     if (buf.length < 4000) throw new Error('too small');
     return buf;
 }
-// يرجع حتى want صورة عشوائية (Buffers) لعبارة بحث معينة
+// يرجع حتى want صورة (Buffers) للشخصية المطلوبة نفسها
 async function getImages(query, want, jikanName) {
-    let urls = await pinUrls(query);
-    if (urls.length < want * 2) urls = urls.concat((await bingUrls(query)).filter((u) => !urls.includes(u)));
-    if (urls.length < want && jikanName) urls = urls.concat((await jikanUrls(jikanName)).filter((u) => !urls.includes(u)));
-    urls = shuffle(urls);
+    // الاسم الإنجليزي الكامل للشخصية بدون اسم الأنمي الملحق بعبارة البحث
+    const known = CHARACTERS.find((c) => c.q === jikanName);
+    const name = known ? [...known.en].sort((a, b) => b.length - a.length)[0] : jikanName;
+    const eyes = query.includes('eyes');
     const out = [];
-    for (let i = 0; i < urls.length && out.length < want; i += want) {
-        const batch = urls.slice(i, i + (want - out.length) + 2);
-        const res = await Promise.allSettled(batch.map(downloadImage));
-        for (const r of res) if (r.status === 'fulfilled' && out.length < want) out.push(r.value);
-        if (i > want * 6) break;
+    for (const source of [jikanUrls, anilistUrls]) {
+        for (const url of shuffle(await source(name)).slice(0, 8)) {
+            try {
+                const buf = await downloadImage(url);
+                if (eyes && !(await cropAnimeEyes(buf))) continue;   // لا وجه واضح: نجرب صورة أخرى
+                out.push(buf);
+            } catch (e) { /* صورة تالفة: التالية */ }
+            if (out.length >= want) return out;
+        }
     }
     return out;
 }
@@ -194,19 +192,9 @@ async function pixelate(buf, blocks) {
         return await sharp(small).resize(W, H, { kernel: 'nearest' }).jpeg({ quality: 85 }).toBuffer();
     } catch (e) { return buf; }
 }
-// يقصّ الصورة ويُبقي شريط العيون فقط (تقدير بحسب موضع العيون المعتاد في وجوه الأنمي)
+// يقصّ العينين فقط بعد كشف الوجه (getImages لا تمرر إلا صوراً كُشف وجهها)
 async function cropEyes(buf) {
-    try {
-        const sharp = (await import('sharp')).default;
-        const base = await sharp(buf, { failOn: 'none' }).rotate().toBuffer();
-        const meta = await sharp(base).metadata();
-        const W = meta.width, H = meta.height;
-        // الصورة أصلاً شريط عيون عريض (لقطة عيون مقرّبة): تُترك كما هي بدون قص حتى لا تضيع العيون
-        if (W / H >= 1.6) return await sharp(base).resize({ width: 900, withoutEnlargement: false }).jpeg({ quality: 90 }).toBuffer();
-        const left = Math.round(W * 0.12), width = Math.round(W * 0.76);
-        const top = Math.round(H * 0.27), height = Math.max(1, Math.round(H * 0.28));
-        return await sharp(base).extract({ left, top, width, height }).resize({ width: 900, withoutEnlargement: false }).jpeg({ quality: 90 }).toBuffer();
-    } catch (e) { return buf; }
+    return cropAnimeEyes(buf);
 }
 async function sendImages(g, bufs, caption) {
     // صورة واحدة فقط وبدون زر
