@@ -1828,6 +1828,18 @@ if (trimmedBody === '.انسحب' || lowerBody === 'انسحاب') {
     }    
 }    
 
+if (activeGames[from] && !trimmedBody.startsWith('.') && ['complete', 'reverse'].includes(activeGames[from].type)) {
+    const game = activeGames[from];
+    const userClean = cleanTextForComparison(trimmedBody);
+    const full = game.type === 'complete' ? cleanTextForComparison(game.question.replace('...', '') + game.answer) : null;
+    if (userClean !== cleanTextForComparison(game.answer) && userClean !== full) return;
+    clearTimeout(game.timer);
+    delete activeGames[from];
+    getBankAccount(sender);
+    userPoints[sender] += 10;
+    return sendBotMessage(sock, from, { text: `✅ *إجابة صحيحة!* @${sender.split('@')[0]}\n💰 +10 نقاط`, mentions: [sender] });
+}
+
 if (activeGames[from] && !trimmedBody.startsWith('.')) {
     const game = activeGames[from];
     if (game.isCompleted) return;
@@ -2521,6 +2533,33 @@ if (cmd === 'حكمة') {
     const quoteFormatted = `📜 *مَوْسُوعَةُ حِكَمِ وَأَقْوَالِ الشَّخْصِيَّاتِ (الأنمي):*\n\n> "${item.quote}"\n\n👤 *الشَّخْصِيَّة:* \`${item.character}\``;
     return sendBotMessage(sock, from, { text: quoteFormatted });    
 }    
+
+if (cmdBase === 'اكمل' || cmdBase === 'عكس') {
+    const isComplete = cmdBase === 'اكمل';
+    const proverbs = [
+        ['الصبر مفتاح ...', 'الفرج'], ['في التأني السلامة وفي العجلة ...', 'الندامة'], ['من جد ...', 'وجد'],
+        ['العقل السليم في الجسم ...', 'السليم'], ['الوقت كالسيف إن لم تقطعه ...', 'قطعك'], ['اطلبوا العلم من المهد إلى ...', 'اللحد'],
+        ['خير الكلام ما قل ...', 'ودل'], ['الجار قبل ...', 'الدار'], ['من زرع ...', 'حصد'], ['القناعة كنز لا ...', 'يفنى'],
+        ['رب أخ لك لم تلده ...', 'أمك'], ['لكل جواد ...', 'كبوة']
+    ];
+    const words = ['مدرسة', 'كتاب', 'شمس', 'قمر', 'تفاح', 'حاسوب', 'نافذة', 'مفتاح', 'عصفور', 'بحر', 'جبل', 'وردة', 'قلم', 'سيارة'];
+    let question, answer;
+    if (isComplete) {
+        [question, answer] = proverbs[Math.floor(Math.random() * proverbs.length)];
+    } else {
+        question = words[Math.floor(Math.random() * words.length)];
+        answer = [...question].reverse().join('');
+    }
+    const game = { type: isComplete ? 'complete' : 'reverse', question, answer, isCompleted: false };
+    game.timer = setTimeout(async () => {
+        if (activeGames[from] !== game) return;
+        delete activeGames[from];
+        await sendBotMessage(sock, from, { text: `⏰ *انتهى الوقت المحدد!*\n💡 *الإجابة الصحيحة كانت:* \`${answer}\`` });
+    }, 30000);
+    activeGames[from] = game;
+    const title = isComplete ? '🧩 *أكمل المثل:*' : '🔄 *اكتب الكلمة بالعكس:*';
+    return sendBotMessage(sock, from, { text: `${title}\n\n${question}\n\n⏳ لديك 30 ثانية | 🎯 الجائزة: 10 نقاط` });
+}
 
 if (cmdBase === 'حزورة' || cmdBase === 'لغز') { 
     if (activeGames[from]) {
