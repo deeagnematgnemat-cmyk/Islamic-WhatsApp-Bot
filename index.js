@@ -1936,6 +1936,8 @@ cmd = normalizeGroupExtraCmd(cmd);
 cmd = normalizeGroupFunCmd(cmd);
 cmd = normalizeIslamicCmd(cmd);
 cmd = cmd.replace(/^صورة[ _](ال|لل)ترحيب(?:[ _](افتراضي))?$/, (m, a, d) => d ? 'صورة_للترحيب_افتراضي' : 'صورة_الترحيب');
+const CMD_FIXES = { 'مكافاة': 'مكافأة', 'الالقاب': 'قائمة_الالقاب', 'حظر رابط': 'حظر_رابط', 'سماح رابط': 'سماح_رابط', 'حظر شتم': 'حظر_شتم', 'سماح شتم': 'سماح_شتم', 'حظر جهات': 'حظر_جهات', 'سماح جهات': 'سماح_جهات', 'حظر_جهات_الاتصال': 'حظر_جهات', 'سماح_جهات_الاتصال': 'سماح_جهات', 'ايقاف البوت': 'ايقاف_البوت', 'تفعيل البوت': 'تفعيل_البوت' };
+if (Object.hasOwn(CMD_FIXES, cmd)) cmd = CMD_FIXES[cmd];
 let cmdBase = /^تغيير_(ترحيب|توديع)\n/.test(cmd) ? cmd.split('\n')[0] : cmd.split(' ')[0];    
 
 if (!isValidCmd(cmdBase) && !isValidCmd(cmd)) return;    
@@ -3002,11 +3004,12 @@ if (cmdBase === 'كشف') {
         try {    
             let quotInfo = msg.message.extendedTextMessage.contextInfo;    
             let targetMsg = { key: { remoteJid: from, id: quotInfo.stanzaId, participant: quotInfo.participant || quotInfo.remoteJid }, message: quotedMsg };    
-            let viewOnceObj = quotedMsg.viewOnceMessage?.message || quotedMsg.viewOnceMessageV2?.message || quotedMsg;    
-            let mtype = Object.keys(viewOnceObj)[0];    
+            let innerMsg = quotedMsg.ephemeralMessage?.message || quotedMsg;    
+            let viewOnceObj = innerMsg.viewOnceMessage?.message || innerMsg.viewOnceMessageV2?.message || innerMsg.viewOnceMessageV2Extension?.message || innerMsg;    
+            let mtype = ['imageMessage', 'videoMessage', 'audioMessage'].find((k) => viewOnceObj[k]);    
             if (viewOnceObj[mtype] && typeof viewOnceObj[mtype] === 'object') viewOnceObj[mtype].viewOnce = false;    
 
-            if (['imageMessage', 'videoMessage', 'audioMessage'].includes(mtype)) {    
+            if (mtype) {    
                 let stream = await downloadMediaMessage(targetMsg, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });    
                 let mime = viewOnceObj[mtype].mimetype || (mtype === 'imageMessage' ? 'image/jpeg' : 'video/mp4');    
                 let sendOptions = { [mtype.replace('Message', '')]: stream, mimetype: mime, caption: `🔓 *تم كشف رسالة العرض الواحد بنجاح!*` };    
