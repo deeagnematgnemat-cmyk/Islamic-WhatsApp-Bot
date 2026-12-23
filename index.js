@@ -1416,6 +1416,18 @@ if (e.kind === 'audio') return sendBotMessage(sock, from, { audio: buf, mimetype
 return sendBotMessage(sock, from, { sticker: buf });
 }
 
+// تُحسب في التفاعل: النصوص (ومنها الأوامر) والملصقات والصور والفيديو والصوتيات والملفات فقط
+function isCountedMessage(message) {
+let m = message || {};
+for (let i = 0; i < 5; i++) {
+const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.viewOnceMessageV2Extension?.message || m.documentWithCaptionMessage?.message || m.lottieStickerMessage?.message;
+if (!inner) break;
+m = inner;
+}
+return ['conversation', 'extendedTextMessage', 'stickerMessage', 'imageMessage', 'videoMessage', 'ptvMessage', 'audioMessage', 'documentMessage',
+'listResponseMessage', 'buttonsResponseMessage', 'templateButtonReplyMessage', 'interactiveResponseMessage'].some((k) => m[k]);
+}
+
 function getTargetUser(msg) {
 let m = msg.message || {};
 m = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.documentWithCaptionMessage?.message || m;
@@ -1676,7 +1688,7 @@ if (isGroup) {
     const todayKey = getJordanDateKey();    
     if (!userMessagesCount[from]) userMessagesCount[from] = {};    
     if (!userMessagesCount[from][todayKey]) userMessagesCount[from][todayKey] = {};    
-    userMessagesCount[from][todayKey][sender] = (userMessagesCount[from][todayKey][sender] || 0) + 1;    
+    if (isCountedMessage(msg.message)) userMessagesCount[from][todayKey][sender] = (userMessagesCount[from][todayKey][sender] || 0) + 1;    
     if (!isFromMe && msg.pushName) userNames[sender] = msg.pushName;    
     userMsgsDirty = true;    
 }    
