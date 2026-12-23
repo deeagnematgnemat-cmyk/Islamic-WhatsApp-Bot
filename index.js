@@ -1417,8 +1417,11 @@ return sendBotMessage(sock, from, { sticker: buf });
 }
 
 function getTargetUser(msg) {
-const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-const quoted = msg.message.extendedTextMessage?.contextInfo?.participant;
+let m = msg.message || {};
+m = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.documentWithCaptionMessage?.message || m;
+const ctx = (m.extendedTextMessage || m.imageMessage || m.videoMessage || m.documentMessage)?.contextInfo;
+const mentioned = ctx?.mentionedJid?.[0];
+const quoted = ctx?.participant;
 return mentioned || quoted || null;
 }
 
@@ -2427,7 +2430,7 @@ if (cmd === 'صورة_الزواج') {
     }
 }
 
-if (cmd === 'زواج') {    
+if (cmd.replace(/@\d+/g, '').trim() === 'زواج') {    
     try {
         const meta = await sock.groupMetadata(from);
         const mems = meta.participants.map(p => p.id);
@@ -2576,7 +2579,7 @@ if (cmdBase === 'شبيهك') {
     return sendBotMessage(sock, from, { text: `🪞 *شبيهك:*\n\n@${target.split('@')[0]} شبيهك هو ↞ *${likeName}*\n> 📊 نسبة التشابه: \`${percent}%\`\n> 😂 ${likeNote}`, mentions: [target] });
 }
 
-if (cmd === 'غزل') {    
+if (cmd.replace(/@\d+/g, '').trim() === 'غزل') {    
     const targetUser = getTargetUser(msg) || sender;
     return sendBotMessage(sock, from, { text: `🌹 *تَرْتِيلَةُ غَزَلٍ لِـ @${targetUser.split('@')[0]}:*\n\n> "${ghazalsList[Math.floor(Math.random() * ghazalsList.length)]}"`, mentions: [targetUser] });
 }
