@@ -1,9 +1,10 @@
 // الملصقات الصوتية: .ملصق_صوتي و .بحث_صوتي
 // مكتبة Baileys الحالية لا تعرف هذا النوع بعد، لذلك نضيف حقوله يدوياً عند ترميز الرسالة.
-// البنية: Message(134) → message(1) → stickerMessage(26) → audioMessage(26)
+// البنية: Message.stickerMessage(26) → audioMessage(26) مع streamingSidecar، بدون أي غلاف
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
 import { execFile } from 'child_process';
 import * as BaileysNs from '@whiskeysockets/baileys';
 import { searchVideos, downloadYt, withSlot } from './lib/dl.js';
@@ -25,16 +26,29 @@ export function patchProto(proto = lib('proto')) {
         const audio = sticker && SOUNDS.get(sticker);
         if (!audio) return original.call(this, message, writer);
         const w = original.call(this, { ...message, stickerMessage: null }, writer);
-        w.uint32((134 << 3) | 2).fork();
-        w.uint32((1 << 3) | 2).fork();
         w.uint32((26 << 3) | 2).fork();
         proto.Message.StickerMessage.encode(sticker, w);
+        w.uint32((24 << 3) | 0).uint32(0);
         w.uint32((26 << 3) | 2).bytes(proto.Message.AudioMessage.encode(audio).finish());
-        w.ldelim().ldelim().ldelim();
+        w.ldelim();
         return w;
     };
     encode.soundPatched = true;
     Message.encode = encode;
+}
+
+// بصمات تشغيل الصوت: واتساب لا يشغّل صوت الملصق بدونها، و Baileys لا يولّدها.
+// HMAC لكل 64KB من (IV + الملف المشفّر) مع تداخل 16 بايت، ويؤخذ أول 10 بايت
+export function streamingSidecar(audio, mediaKey) {
+    const keys = Buffer.from(crypto.hkdfSync('sha256', mediaKey, Buffer.alloc(32), 'WhatsApp Audio Keys', 112));
+    const iv = keys.subarray(0, 16);
+    const cipher = crypto.createCipheriv('aes-256-cbc', keys.subarray(16, 48), iv);
+    const data = Buffer.concat([iv, cipher.update(audio), cipher.final()]);
+    const parts = [];
+    for (let i = 0; i < data.length - 16; i += 65536) {
+        parts.push(crypto.createHmac('sha256', keys.subarray(48, 80)).update(data.subarray(i, i + 65536 + 16)).digest().subarray(0, 10));
+    }
+    return Buffer.concat(parts);
 }
 
 const runFfmpeg = (bin, args) => new Promise((resolve, reject) => {
@@ -94,6 +108,7 @@ async function sendSoundSticker(c, { sticker, audio, mimetype, seconds }, quoted
     const upload = c.sock.waUploadToServer;
     const { stickerMessage } = await lib('prepareWAMessageMedia')({ sticker, isAnimated: true, width: 512, height: 512 }, { upload });
     const { audioMessage } = await lib('prepareWAMessageMedia')({ audio, mimetype, ptt: false, seconds }, { upload });
+    audioMessage.streamingSidecar = streamingSidecar(audio, Buffer.from(audioMessage.mediaKey));
     const full = lib('generateWAMessageFromContent')(c.from, { stickerMessage }, { userJid: c.sock.user.id, ...(quoted ? { quoted } : {}) });
     SOUNDS.set(full.message.stickerMessage, audioMessage);
     await c.sock.relayMessage(c.from, full.message, { messageId: full.key.id });
