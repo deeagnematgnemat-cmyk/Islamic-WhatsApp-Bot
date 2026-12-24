@@ -21,7 +21,7 @@ export function parseCascade(xml) {
     return { win, stages, features };
 }
 
-async function loadCascade() {
+export async function loadCascade() {
     if (cascade) return cascade;
     let xml;
     if (fs.existsSync(CASCADE_FILE)) xml = fs.readFileSync(CASCADE_FILE, 'utf8');
@@ -113,5 +113,5 @@ export async function cropAnimeEyes(buf) {
     const top = clamp((face.y + face.h * 0.36) / scale, meta.height - 1);
     const width = Math.max(1, clamp(face.w * 0.84 / scale, meta.width - left));
     const height = Math.max(1, clamp(face.h * 0.30 / scale, meta.height - top));
-    return sharp(base).extract({ left, top, width, height }).resize({ width: 900 }).jpeg({ quality: 90 }).toBuffer();
+    return sharp(base).extract({ left, top, width, height }).resize({ width: 1280 }).sharpen().jpeg({ quality: 95 }).toBuffer();
 }
