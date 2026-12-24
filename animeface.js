@@ -29,7 +29,7 @@ async function loadCascade() {
         const axios = (await import('axios')).default;
         xml = String((await axios.get(CASCADE_URL, { responseType: 'text', timeout: 30000 })).data);
         parseCascade(xml);   // لا نحفظ ملفاً تالفاً
-        fs.writeFileSync(CASCADE_FILE, xml);
+        try { fs.writeFileSync(CASCADE_FILE, xml); } catch (e) { /* مجلد للقراءة فقط: نكتفي بالذاكرة */ }
     }
     cascade = parseCascade(xml);
     return cascade;
