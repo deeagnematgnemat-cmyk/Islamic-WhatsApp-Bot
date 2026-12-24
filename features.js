@@ -1551,29 +1551,47 @@ const MEM_TTL = 20 * 60 * 1000;
 
 const aiError = (code, friendly) => Object.assign(new Error(code), { friendly });
 const AI_FAIL = '❌ خدمة الذكاء الاصطناعي لا تستجيب الآن. حاول لاحقاً.';
-// يلزم مفتاح: AI_API_KEY ، ومعه AI_API_URL لغير OpenAI (مثال: https://gen.pollinations.ai/v1)
+// بدون AI_API_KEY تعمل أوامر النص والصور عبر خدمة pollinations المجانية (طلب واحد كل 45 ثانية، وللنص 100 رد يومياً)
+// وصف_صورة و فرغ يحتاجان مفتاحاً (مفتاح Groq المجاني يكفي: AI_API_URL=https://api.groq.com/openai/v1)
 function aiEndpoint() {
     const key = process.env.AI_API_KEY;
-    if (!key) throw aiError('AI_NO_KEY', '❌ أوامر الذكاء الاصطناعي تحتاج مفتاحاً.\n💡 للمطور: أضف AI_API_KEY و AI_API_URL في متغيرات الخادم.');
+    if (!key) return { base: 'https://text.pollinations.ai/openai', key: '', free: true, pollinations: false, groq: false };
     const base = (process.env.AI_API_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-    return { base, key, pollinations: /pollinations\.ai/.test(base), groq: /groq\.com/.test(base) };
+    return { base, key, free: false, pollinations: /pollinations\.ai/.test(base), groq: /groq\.com/.test(base) };
+}
+const needKey = () => aiError('AI_NO_KEY', '❌ هذا الأمر يحتاج مفتاح ذكاء اصطناعي.\n💡 للمطور: أضف AI_API_KEY و AI_API_URL في متغيرات الخادم (مفتاح Groq المجاني يكفي).');
+// الخدمة المجانية ترد 402 عند تجاوز الحد: ننتظر دورنا ثم نعيد المحاولة
+async function freeHttp(url, opts) {
+    for (let i = 0; ; i++) {
+        const res = await http(url, opts);
+        if (res.status !== 402 && res.status !== 429) return res;
+        const wait = Number(res.headers.get('retry-after')) || 45;
+        if (i >= 2 || wait > 60) throw aiError('AI_BUSY', `⏳ الخدمة المجانية مشغولة، حاول بعد ${wait > 120 ? Math.ceil(wait / 60) + ' دقيقة' : wait + ' ثانية'}.`);
+        await sleep((wait + 1) * 1000);
+    }
 }
 async function aiRequest(path, body, timeout = 90000) {
     const ep = aiEndpoint();
     const json = !(body instanceof FormData);
-    const res = await http(ep.base + path, {
+    const res = await (ep.free ? freeHttp : http)(ep.base + path, {
         method: 'POST', timeout,
-        headers: { Authorization: 'Bearer ' + ep.key, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { ...(ep.key ? { Authorization: 'Bearer ' + ep.key } : {}), ...(json ? { 'Content-Type': 'application/json' } : {}) },
         body: json ? JSON.stringify(body) : body
     });
     if (!res.ok) throw aiError('AI_HTTP_' + res.status, AI_FAIL);
     return res.json();
 }
-async function aiChat(messages) {
-    const model = process.env.AI_MODEL || (aiEndpoint().pollinations ? 'openai' : 'gpt-4o-mini');
+async function aiChat(messages, { vision = false } = {}) {
+    const ep = aiEndpoint();
+    let model = process.env.AI_MODEL || (ep.free || ep.pollinations ? 'openai' : ep.groq ? 'openai/gpt-oss-120b' : 'gpt-4o-mini');
+    if (vision) {
+        if (ep.free) throw needKey();
+        model = process.env.AI_VISION_MODEL || (ep.groq ? 'qwen/qwen3.8-27b' : model);
+    }
     const out = (await aiRequest('/chat/completions', { model, messages }))?.choices?.[0]?.message?.content;
-    if (!out) throw aiError('AI_EMPTY', AI_FAIL);
-    return String(out).trim();
+    const text = String(out || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (!text) throw aiError('AI_EMPTY', AI_FAIL);
+    return text;
 }
 const clip = (s, n = 6000) => (s.length > n ? s.slice(0, n) + '\n…(تم اختصار الرد)' : s);
 
@@ -1659,6 +1677,7 @@ async function cmdTranscribe(c) {
     const t = getTarget(c, ['audioMessage']);
     if (!t) return c.reply('📌 رد على رسالة صوتية بالأمر `.فرغ`');
     const ep = aiEndpoint();
+    if (ep.free) throw needKey();
     const audio = await download(c, t);
     if (audio.length > 20 * 1024 * 1024) return c.reply('⚠️ المقطع كبير جداً (الحد 20MB).');
     const form = new FormData();
@@ -1701,6 +1720,13 @@ async function cmdTranslate(c) {
 async function generateImage(prompt) {
     const ep = aiEndpoint();
     const model = process.env.AI_IMAGE_MODEL;
+    // بدون مفتاح، أو مع Groq (لا يولّد الصور): الخدمة المجانية
+    if (ep.free || ep.groq) {
+        const q = new URLSearchParams({ width: '768', height: '768', seed: String(Math.floor(Math.random() * 1e6)) });
+        const res = await freeHttp(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?${q}`, { timeout: 180000 });
+        if (!res.ok || !String(res.headers.get('content-type')).startsWith('image/')) throw new Error('NOT_IMAGE');
+        return Buffer.from(await res.arrayBuffer());
+    }
     if (ep.pollinations) {
         const q = new URLSearchParams({ width: '1024', height: '1024', enhance: 'false', seed: String(Math.floor(Math.random() * 1e6)), ...(model ? { model } : {}) });
         const out = await httpBuffer(`${ep.base.replace(/\/v1$/, '')}/image/${encodeURIComponent(prompt)}?${q}`, 15 * 1024 * 1024, { timeout: 180000, headers: { Authorization: 'Bearer ' + ep.key } });
@@ -1714,17 +1740,17 @@ async function generateImage(prompt) {
 async function cmdImagine(c) {
     const request = argOrQuoted(c);
     if (!request) return c.reply('📌 اكتب وصف الصورة، مثال: `.تخيل قلعة على جبل وقت الغروب`');
-    aiEndpoint();
     await c.reply('🎨 جاري توليد الصورة، انتظر قليلاً...');
     let prompt;
     try {
-        prompt = await aiChat([
+        // في الخدمة المجانية نكتفي بالترجمة حتى لا يُستهلك دور النص
+        prompt = aiEndpoint().free ? (await gtranslate(request, 'en')).text || request : await aiChat([
             { role: 'system', content: 'Rewrite the request as one English prompt for an image generator. Keep every subject, count, color, position, action and setting exactly as asked, and add no new subjects. Unless another style is requested (anime, cartoon, drawing...), describe it as a realistic photograph with natural light and fine detail. Reply with the prompt only.' },
             { role: 'user', content: request }
         ]);
     } catch (e) { prompt = (await gtranslate(request, 'en')).text || request; }
     let buf;
-    try { buf = await generateImage(prompt.slice(0, 1500)); } catch (e) { return c.reply('❌ تعذر توليد الصورة الآن. جرّب وصفاً آخر أو حاول لاحقاً.'); }
+    try { buf = await generateImage(prompt.slice(0, 1500)); } catch (e) { return c.reply(e?.friendly || '❌ تعذر توليد الصورة الآن. جرّب وصفاً آخر أو حاول لاحقاً.'); }
     await c.media({ image: buf, caption: `🎨 *${request.slice(0, 200)}*` });
 }
 
@@ -1837,7 +1863,7 @@ async function cmdDescribe(c) {
     const out = await aiChat([
         { role: 'system', content: SYSTEM + ' مهمتك وصف الصور بدقة، ولا تخترع تفاصيل غير موجودة فيها.' },
         { role: 'user', content: [{ type: 'text', text: q }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + small.toString('base64') } }] }
-    ]);
+    ], { vision: true });
     await c.reply(clip(`🖼️ *وصف الصورة:*\n\n${out}`));
 }
 
