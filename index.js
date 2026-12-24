@@ -399,6 +399,36 @@ setInterval(() => {
     try { fs.writeFileSync(USER_MSGS_FILE, JSON.stringify({ counts: userMessagesCount, names: userNames })); } catch (e) {}
 }, 30000);
 let groupSettings = {};
+// حفظ النقاط والبنك والإنذارات والكتم والنخبة وإعدادات المجموعات حتى لا تضيع عند إعادة التشغيل
+const DATA_FILE = './bot_data.json';
+const botData = () => JSON.stringify({ userPoints, bankAccounts, dailyRewards, userWarnings, mutedUsers, vipUsers, vipJids, groupSettings });
+try {
+    const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    Object.assign(userPoints, d.userPoints);
+    Object.assign(bankAccounts, d.bankAccounts);
+    Object.assign(dailyRewards, d.dailyRewards);
+    Object.assign(userWarnings, d.userWarnings);
+    Object.assign(mutedUsers, d.mutedUsers);
+    Object.assign(vipJids, d.vipJids);
+    Object.assign(groupSettings, d.groupSettings);
+    if (Array.isArray(d.vipUsers)) vipUsers = d.vipUsers;
+} catch (e) {
+    // ملف تالف: نحتفظ بنسخة منه قبل أن يُكتب فوقه
+    if (e.code !== 'ENOENT') { console.error('تعذرت قراءة بيانات البوت:', e?.message || e); try { fs.copyFileSync(DATA_FILE, DATA_FILE + '.bak'); } catch (err) {} }
+}
+let lastBotData = botData();
+function saveBotData() {
+    try {
+        const data = botData();
+        if (data === lastBotData) return;
+        fs.writeFileSync(DATA_FILE + '.tmp', data);
+        fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
+        lastBotData = data;
+    } catch (e) { console.error('تعذر حفظ بيانات البوت:', e?.message || e); }
+}
+setInterval(saveBotData, 3000);
+process.on('exit', saveBotData);
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
 const WELCOME_FILE = './group_welcome.json';
 let welcomeStore = {};
 try { welcomeStore = JSON.parse(fs.readFileSync(WELCOME_FILE, 'utf8')) || {}; } catch (e) { welcomeStore = {}; }
