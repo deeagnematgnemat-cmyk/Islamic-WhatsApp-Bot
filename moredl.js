@@ -540,7 +540,7 @@ async function shrinkEdit(buf) {
 }
 
 // تنزيل فيديو واحد: رابط مباشر أولاً، ثم نفس مسار أمر .تيك (yt-dlp ثم tikwm)، وللمرشّحين من يوتيوب مسار يوتيوب
-async function getEditBuf(v, notes) {
+export async function getEditBuf(v, notes) {
     if (v.yt) {
         try { const r = await downloadYt(v.id, '360'); return await shrinkEdit(r.buffer); }
         catch (e) { notes.push('تنزيل يوتيوب: ' + String(e?.friendly || e?.message || e).slice(0, 80)); return null; }
@@ -709,7 +709,7 @@ const tkRemember = (items) => { for (const v of items) TKS_CACHE.set(v.id, { at:
 const tkRecall = (id) => { const e = TKS_CACHE.get(id); if (!e) return null; if (Date.now() - e.at > TKS_TTL) { TKS_CACHE.delete(id); return null; } return e.item; };
 const TKS_USAGE = `📌 *الاستخدام:*\n\`${TKS_CMD} كلمة البحث\`\nأو \`${TKS_CMD} رابط تيك توك\`\n\n💡 مثال: \`${TKS_CMD} ناروتو\``;
 
-async function tiktokSearch(query, notes) {
+export async function tiktokSearch(query, notes) {
     let list = await tikwmSearch(query, notes);
     if (!list.length && /[\u0600-\u06FF]/.test(query)) {
         const en = await toEnglish(query);
