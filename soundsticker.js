@@ -59,11 +59,11 @@ const SOUND_FORMATS = [
 ];
 
 // يقص مقطعاً من الفيديو ويرجع (ملصقاً متحركاً + صوته) أو null إذا لم يكن فيه صوت
-async function buildClip(input, start, makeSticker) {
+async function buildClip(input, start, makeSticker, seconds = CLIP_SEC) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snd_'));
     const video = path.join(dir, 'v.mp4');
     try {
-        const cut = ['-ss', String(start), '-t', String(CLIP_SEC), '-i', input];
+        const cut = ['-ss', String(start), '-t', String(seconds), '-i', input];
         let audio, mimetype;
         for (const f of SOUND_FORMATS) {
             const sound = path.join(dir, f.file);
@@ -80,15 +80,20 @@ async function buildClip(input, start, makeSticker) {
         const clip = fs.readFileSync(video);
         let sticker = await makeSticker(clip, 40);
         if (sticker.length > 1000000) sticker = await makeSticker(clip, 10);
-        return { sticker, audio, mimetype };
+        // المقاطع الطويلة قد تتجاوز حجم الملصق المسموح: نقلل عدد الإطارات
+        if (sticker.length > 1000000) {
+            await ffmpeg([...cut, '-an', '-vf', scale.replace('fps=10', 'fps=5').replace(/512:512/, '384:384'), '-pix_fmt', 'yuv420p', video]);
+            sticker = await makeSticker(fs.readFileSync(video), 10);
+        }
+        return { sticker, audio, mimetype, seconds };
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-async function sendSoundSticker(c, { sticker, audio, mimetype }, quoted) {
+async function sendSoundSticker(c, { sticker, audio, mimetype, seconds }, quoted) {
     patchProto();
     const upload = c.sock.waUploadToServer;
     const { stickerMessage } = await lib('prepareWAMessageMedia')({ sticker, isAnimated: true, width: 512, height: 512 }, { upload });
-    const { audioMessage } = await lib('prepareWAMessageMedia')({ audio, mimetype, ptt: false, seconds: CLIP_SEC }, { upload });
+    const { audioMessage } = await lib('prepareWAMessageMedia')({ audio, mimetype, ptt: false, seconds }, { upload });
     const full = lib('generateWAMessageFromContent')(c.from, { stickerMessage }, { userJid: c.sock.user.id, ...(quoted ? { quoted } : {}) });
     SOUNDS.set(full.message.stickerMessage, audioMessage);
     await c.sock.relayMessage(c.from, full.message, { messageId: full.key.id });
@@ -100,7 +105,7 @@ export async function cmdSoundSticker(c, { getTarget, download, makeSticker }) {
     const input = path.join(os.tmpdir(), `snd_in_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
     try {
         fs.writeFileSync(input, await download(c, t));
-        const clip = await buildClip(input, 0, makeSticker);
+        const clip = await buildClip(input, 0, makeSticker, 10);
         if (!clip) return c.reply('❌ تعذر استخراج الصوت، تأكد أن الفيديو فيه صوت.');
         await sendSoundSticker(c, clip, c.msg);
     } finally { fs.rmSync(input, { force: true }); }
