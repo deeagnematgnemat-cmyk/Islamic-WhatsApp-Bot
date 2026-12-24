@@ -1556,7 +1556,7 @@ const AI_FAIL = '❌ خدمة الذكاء الاصطناعي لا تستجيب 
 function aiEndpoint() {
     const key = process.env.AI_API_KEY;
     if (!key) return { base: 'https://text.pollinations.ai/openai', key: '', free: true, pollinations: false, groq: false };
-    const base = (process.env.AI_API_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const base = (process.env.AI_API_URL || (key.startsWith('gsk_') ? 'https://api.groq.com/openai/v1' : 'https://api.openai.com/v1')).replace(/\/+$/, '');
     return { base, key, free: false, pollinations: /pollinations\.ai/.test(base), groq: /groq\.com/.test(base) };
 }
 const needKey = () => aiError('AI_NO_KEY', '❌ هذا الأمر يحتاج مفتاح ذكاء اصطناعي.\n💡 للمطور: أضف AI_API_KEY و AI_API_URL في متغيرات الخادم (مفتاح Groq المجاني يكفي).');
@@ -1588,7 +1588,14 @@ async function aiChat(messages, { vision = false } = {}) {
         if (ep.free) throw needKey();
         model = process.env.AI_VISION_MODEL || (ep.groq ? 'qwen/qwen3.8-27b' : model);
     }
-    const out = (await aiRequest('/chat/completions', { model, messages }))?.choices?.[0]?.message?.content;
+    // مفتاح Groq: لكل نموذج حدّه الخاص، فإذا امتلأ حدّ أحدها ننتقل فوراً للتالي دون انتظار
+    const models = ep.groq && !vision && !process.env.AI_MODEL ? [model, 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'] : [model];
+    let data;
+    for (let i = 0; i < models.length; i++) {
+        try { data = await aiRequest('/chat/completions', { model: models[i], messages }); break; }
+        catch (e) { if (e.message !== 'AI_HTTP_429' || i === models.length - 1) throw e; }
+    }
+    const out = data?.choices?.[0]?.message?.content;
     const text = String(out || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
     if (!text) throw aiError('AI_EMPTY', AI_FAIL);
     return text;
@@ -1693,7 +1700,7 @@ const LANGS = {
     'الماني': 'de', 'ألماني': 'de', 'روسي': 'ru', 'ياباني': 'ja', 'كوري': 'ko', 'صيني': 'zh-CN', 'ايطالي': 'it', 'إيطالي': 'it', 'هندي': 'hi',
     'فارسي': 'fa', 'اردو': 'ur', 'أردو': 'ur', 'برتغالي': 'pt', 'هولندي': 'nl', 'عبري': 'iw', 'اندونيسي': 'id'
 };
-async function gtranslate(text, tl) {
+export async function gtranslate(text, tl) {
     const j = await httpJson(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(text)}`, { timeout: 20000 });
     return { text: (j[0] || []).map((x) => x[0]).join(''), from: j[2] };
 }
