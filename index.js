@@ -1672,6 +1672,101 @@ if (action === 'add' && settings.welcome) {
 
 sock.ev.on('messages.update', (updates) => { try { for (const u of updates || []) trackDetectUpdate(u); } catch (e) {} });
 
+// ===== الحماية الفورية: قفل ثم حذف ثم إنذار قبل أي عملية أخرى =====
+const adminCache = new Map();   // المجموعة -> Promise لأرقام المشرفين (null إذا تعذر الجلب)
+const adminsOf = (meta) => new Set((meta?.participants || []).filter(p => p.admin === 'admin' || p.admin === 'superadmin').map(p => p.id.replace(/[^0-9]/g, '')));
+const getAdmins = (gid) => {
+    if (!adminCache.has(gid)) adminCache.set(gid, sock.groupMetadata(gid).then(adminsOf).catch(() => { adminCache.delete(gid); return null; }));
+    return adminCache.get(gid);
+};
+sock.ev.on('group-participants.update', ({ id }) => { adminCache.delete(id); getAdmins(id); });
+sock.ev.on('connection.update', async ({ connection }) => {
+    if (connection !== 'open') return;
+    try { for (const [gid, meta] of Object.entries(await sock.groupFetchAllParticipating())) adminCache.set(gid, Promise.resolve(adminsOf(meta))); } catch (e) {}
+});
+
+const recentLocks = new Set();   // حتى لا يُرسل أمر القفل عشرات المرات فيرفضه واتساب
+const justKicked = new Set();
+const lockNow = (gid) => {
+    if (recentLocks.has(gid)) return;
+    recentLocks.add(gid);
+    sock.groupSettingUpdate(gid, 'announcement')
+        .catch((e) => { recentLocks.delete(gid); console.error('تعذر قفل المجموعة:', e?.message || e); })
+        .finally(() => setTimeout(() => recentLocks.delete(gid), 2000));
+};
+const deleteNow = async (gid, key) => {
+    for (let i = 0; i < 4; i++) {
+        try { await sock.sendMessage(gid, { delete: key }); return; }
+        catch (e) {
+            if (i === 3) console.error('تعذر حذف الرسالة:', e?.message || e);
+            else await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+        }
+    }
+};
+
+// ترجع true إذا كانت الرسالة مخالفة وتمت معالجتها
+async function enforceProtection(msg, from, sender) {
+    if (sock.isSubBot && (stoppedSubBotGroups.has(from) || subBotsPaused())) return false;
+    if (mutedUsers[from]?.[sender] > Date.now()) return false;
+
+    const admins = await getAdmins(from);
+    if (!admins || admins.has(sender.replace(/[^0-9]/g, ''))) return false;
+    if (await isMainDeveloperMsg(sock, msg, sender)) return false;
+
+    const settings = getGroupSetting(from);
+    const message = msg.message;
+    const mType = Object.keys(message);
+    const trimmedBody = (message.conversation || message.extendedTextMessage?.text || message.imageMessage?.caption || message.videoMessage?.caption || message.listResponseMessage?.singleSelectReply?.selectedRowId || getButtonId(message) || '').trim();
+    const lowerBody = trimmedBody.toLowerCase();
+    const wordsInBody = lowerBody.split(/\s+/);
+    const hasBadWord = strictBadWords.some(badWord => wordsInBody.includes(badWord));
+    const spamKind = checkSpam(from, sender, message);
+
+    let violationType = '';
+    let count = 1;   // إنذار لكل جهة اتصال
+    if (settings.antiContact && (mType.includes('contactMessage') || mType.includes('contactsArrayMessage'))) {
+        violationType = 'جهات الاتصال';
+        count = message.contactsArrayMessage?.contacts?.length || 1;
+    } else if (settings.antiLink && !isFeatureLinkCommand(trimmedBody) && !isToolsLinkCommand(trimmedBody) && (lowerBody.includes('http://') || lowerBody.includes('https://'))) {
+        violationType = 'الروابط';
+    } else if (settings.antiForward !== false && isForwardedFromChannel(message)) {
+        violationType = 'إعادة توجيه من قناة';
+    } else if (settings.antiBadWords && hasBadWord) {
+        violationType = 'الشتم والسب القوي';
+    } else if (findBannedWord(from, trimmedBody)) {
+        violationType = 'كلمة محظورة';
+    } else if (settings.antiSpam !== false && spamKind === 'text') {
+        violationType = 'تكرار الرسائل (سبام)';
+    } else if (settings.antiStickerSpam !== false && spamKind === 'sticker') {
+        violationType = 'سبام الملصقات';
+    }
+    if (!violationType) return false;
+
+    lockNow(from);
+    const deletion = deleteNow(from, msg.key);
+    const kickId = from + '|' + sender;
+    if (justKicked.has(kickId)) { await deletion; return true; }
+
+    // يُحسب الإنذار فوراً ودون انتظار الشبكة حتى لا يضيع أي إنذار
+    let activeWarnings = 0;
+    for (let i = 0; i < count; i++) activeWarnings = addWarningToUser(sender);
+    try {
+        if (activeWarnings >= 3) {
+            justKicked.add(kickId);
+            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); }
+            catch (e) { justKicked.delete(kickId); throw e; }
+            setTimeout(() => justKicked.delete(kickId), 15000);
+            delete userWarnings[sender];
+            await sendBotMessage(sock, from, { text: `🚨 @${sender.split('@')[0]} تم طردك لتجاوزك الحد الأقصى من الإنذارات (${violationType})!`, mentions: [sender] });
+        } else {
+            const alertMsg = `⚠️ تنبيه ومخالفة (${violationType})!\n👤 العضو: @${sender.split('@')[0]}\n📌 الإنذار الحالي: [${activeWarnings}/3]\n⏳ ينتهي الإنذار تلقائياً بعد مرور 48 ساعة (يومين).\n🔒 تم قفل الشات تلقائياً بسبب المخالفة.`;
+            await sendBotMessage(sock, from, { text: alertMsg, mentions: [sender] });
+        }
+    } catch (e) { console.error('تعذر تنفيذ الحماية (تأكد أن البوت مشرف في المجموعة):', e?.message || e); }
+    await deletion;
+    return true;
+}
+
 const onUpsert = async (m) => {
 if (!['notify', 'append'].includes(m.type)) return;
 try { collectPackImages(sock, m.messages); } catch (e) {}
@@ -1696,6 +1791,8 @@ if (isGroup) {
     if (!isFromMe && msg.pushName) userNames[sender] = msg.pushName;    
     userMsgsDirty = true;    
 }    
+
+if (isGroup && !isFromMe && !isDeveloper(sender, sock) && await enforceProtection(msg, from, sender)) return;
     
 const isSenderMainDevMsg = await isMainDeveloperMsg(sock, msg, sender);
 let isSenderDev = isDeveloper(sender, sock) || isSenderMainDevMsg;    
@@ -1752,66 +1849,6 @@ if (isSenderExtraDev && devReactionEnabled) {
     try {    
         await sock.sendMessage(from, { react: { text: devReactionEmoji, key: msg.key } });    
     } catch (e) {}    
-}    
-
-if (isGroup && !isSenderAdmin && !isSenderDev) {    
-    const settings = getGroupSetting(from);    
-    const mType = Object.keys(msg.message || {});    
-        
-    let violationDetected = false;    
-    let violationType = '';    
-    let shouldLockChat = false;
-
-    const wordsInBody = lowerBody.split(/\s+/);
-    const hasBadWord = strictBadWords.some(badWord => wordsInBody.includes(badWord));
-    const spamKind = isFromMe ? null : checkSpam(from, sender, msg.message);
-    const bannedHit = findBannedWord(from, trimmedBody);
-
-    if (settings.antiContact && (mType.includes('contactMessage') || mType.includes('contactsArrayMessage'))) {    
-        violationDetected = true;    
-        violationType = 'جهات الاتصال';    
-        shouldLockChat = true;
-    } else if (settings.antiLink && !isFeatureLinkCommand(trimmedBody) && !isToolsLinkCommand(trimmedBody) && (lowerBody.includes('http://') || lowerBody.includes('https://'))) {    
-        violationDetected = true;    
-        violationType = 'الروابط';    
-        shouldLockChat = true;
-    } else if (settings.antiForward !== false && !isFromMe && isForwardedFromChannel(msg.message)) {    
-        violationDetected = true;    
-        violationType = 'إعادة توجيه من قناة';    
-        shouldLockChat = true;
-    } else if (settings.antiBadWords && hasBadWord) {    
-        violationDetected = true;    
-        violationType = 'الشتم والسب القوي';    
-        shouldLockChat = true;
-    } else if (bannedHit) {
-        violationDetected = true;
-        violationType = 'كلمة محظورة';
-    } else if (settings.antiSpam !== false && spamKind === 'text') {
-        violationDetected = true;
-        violationType = 'تكرار الرسائل (سبام)';
-    } else if (settings.antiStickerSpam !== false && spamKind === 'sticker') {
-        violationDetected = true;
-        violationType = 'سبام الملصقات';
-    }    
-
-    if (violationDetected) {    
-        try {    
-            await sock.sendMessage(from, { delete: msg.key });    
-            if (shouldLockChat) { await sock.groupSettingUpdate(from, 'announcement'); }
-            const activeWarnings = addWarningToUser(sender);
-
-            if (activeWarnings >= 3) {    
-                await sendBotMessage(sock, from, { text: `🚨 @${sender.split('@')[0]} تم طردك لتجاوزك الحد الأقصى من الإنذارات (${violationType})!`, mentions: [sender] });    
-                await sock.groupParticipantsUpdate(from, [sender], 'remove');    
-                delete userWarnings[sender];    
-            } else {    
-                let alertMsg = `⚠️ تنبيه ومخالفة (${violationType})!\n👤 العضو: @${sender.split('@')[0]}\n📌 الإنذار الحالي: [${activeWarnings}/3]\n⏳ ينتهي الإنذار تلقائياً بعد مرور 48 ساعة (يومين).`;
-                if (shouldLockChat) alertMsg += `\n🔒 تم قفل الشات تلقائياً بسبب المخالفة.`;
-                await sendBotMessage(sock, from, { text: alertMsg, mentions: [sender] });    
-            }    
-            return;    
-        } catch (e) { console.error('تعذر تنفيذ الحماية (تأكد أن البوت مشرف في المجموعة):', e?.message || e); }    
-    }    
 }    
 
 if (privateBlocked) return;
