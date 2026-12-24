@@ -1,7 +1,7 @@
 // ============ anime.js : ألعاب وفعاليات الأنمي (مافيا، برا السالفة، مسابقات، صور...) ============
 import { QUIZ, EMOJI_PUZZLES, CHARACTERS, BARA_WORDS } from './animeData.js';
-import { cropAnimeEyes } from './animeface.js';
-import { findImageUrls } from './features.js';
+import { cropAnimeEyes, loadCascade } from './animeface.js';
+import { findImageUrls, gtranslate } from './features.js';
 import { sendImageWithQuickReply, sendSelectList } from './menu.js';
 import { GUESS_ANIME, GUESS_CHARS, guessEval, guessIsAsk, guessAI, guessNz } from './guessData.js';
 
@@ -183,7 +183,7 @@ async function getImages(query, want, jikanName) {
     // الاسم الإنجليزي الكامل للشخصية بدون اسم الأنمي الملحق بعبارة البحث
     const known = CHARACTERS.find((c) => c.q === jikanName);
     const name = known ? [...known.en].sort((a, b) => b.length - a.length)[0] : jikanName;
-    const eyes = query.includes('eyes');
+    if (query.includes('eyes')) return getEyes(name);   // «عين»: عيون مقصوصة جاهزة من صور أنمي فقط
     const out = [];
     const sources = [
         ['mal', () => jikanUrls(name)],
@@ -194,7 +194,6 @@ async function getImages(query, want, jikanName) {
         for (const url of shuffle(await cachedUrls(id + '|' + name, fetcher)).slice(0, 8)) {
             try {
                 const buf = await downloadImage(url);
-                if (eyes && !(await cropEyes(buf))) continue;   // لا وجه واضح: نجرب صورة أخرى
                 out.push(buf);
             } catch (e) { /* صورة تالفة: التالية */ }
             if (out.length >= want) return out;
@@ -202,6 +201,70 @@ async function getImages(query, want, jikanName) {
     }
     return out;
 }
+// ------------------------------------------------ «عين»: المصدر Safebooru (رسومات أنمي فقط بدقة عالية)
+const SAFEBOORU = 'https://safebooru.org';
+// اسم وسم الشخصية في الموقع (قد يكون اللقب قبل الاسم): نأخذ المطابق للاسم والأكثر صوراً
+async function booruTag(name) {
+    const axios = await axiosLib();
+    const words = String(name).toLowerCase().split(/\s+/).filter(Boolean);
+    const queries = [words.join('_'), [...words].reverse().join('_'), [...words].sort((a, b) => b.length - a.length)[0]];
+    const found = await Promise.all([...new Set(queries)].map((q) => axios.get(`${SAFEBOORU}/autocomplete.php?q=${encodeURIComponent(q)}`, { timeout: 8000, headers: { 'User-Agent': UA } })
+        .then((r) => (Array.isArray(r.data) ? r.data : [])).catch(() => [])));
+    return found.flat()
+        .map((t) => ({ tag: t.value, s: nameScore(name, String(t.value).replace(/_\(.*$/, '').replace(/_/g, ' ')), n: Number(/\((\d+)\)\s*$/.exec(t.label)?.[1] || 0) }))
+        .filter((t) => t.s).sort((a, b) => b.s - a.s || b.n - a.n)[0]?.tag;
+}
+async function booruUrls(name) {
+    try {
+        const tag = await booruTag(name);
+        if (!tag) return [];
+        const axios = await axiosLib();
+        for (const extra of [' highres', '']) {
+            const r = await axios.get(`${SAFEBOORU}/index.php`, { timeout: 10000, headers: { 'User-Agent': UA },
+                params: { page: 'dapi', s: 'post', q: 'index', json: 1, limit: 60, tags: `${tag} solo${extra} -monochrome -comic -cosplay -photo` } });
+            const urls = (Array.isArray(r.data) ? r.data : [])
+                .map((p) => (p.file_url && p.width >= 900 && p.width <= 2200 && p.height <= 3200 ? p.file_url : p.sample_url || p.file_url))
+                .filter((u) => /^https?:.*\.(jpe?g|png|webp)(\?|$)/i.test(u || ''));
+            if (urls.length) return urls;
+        }
+    } catch (e) { console.error('[عين] safebooru:', e?.message || e); }
+    return [];
+}
+// ننزّل 4 صور معاً ونأخذ أول صورة يُكتشف فيها وجه
+async function firstEyes(urls) {
+    for (let i = 0; i < Math.min(urls.length, 12); i += 4) {
+        try {
+            return await Promise.any(urls.slice(i, i + 4).map(async (u) => {
+                const eyes = await cropAnimeEyes(await downloadImage(u));
+                if (!eyes) throw new Error('no face');
+                return eyes;
+            }));
+        } catch (e) { /* لا وجه في هذه الدفعة: التالية */ }
+    }
+    return null;
+}
+async function getEyes(name) {
+    // اسم غير معروف مكتوب بالعربية: نترجمه لأن مصادر الأنمي بالإنجليزية
+    if (/[\u0600-\u06FF]/.test(name)) {
+        try { name = (await gtranslate(name, 'en')).text.trim() || name; } catch (e) { /* نكمل بالأصل */ }
+    }
+    for (const [id, fetcher] of [['booru', booruUrls], ['mal', jikanUrls], ['anilist', anilistUrls]]) {
+        const eyes = await firstEyes(shuffle(await cachedUrls(id + '|' + name, () => fetcher(name))));
+        if (eyes) return [eyes];
+    }
+    return [];
+}
+// نجهّز صورة الجولة التالية مسبقاً في الخلفية حتى تظهر فوراً
+let nextEyes = null;
+const englishName = (ch) => [...ch.en].sort((a, b) => b.length - a.length)[0];
+function prepareEyes() {
+    if (nextEyes) return;
+    const ch = rnd(CHARACTERS);
+    nextEyes = { ch, imgs: getEyes(englishName(ch)).catch(() => []) };
+}
+// تجهيز كاشف الوجه وأول صورة عند تشغيل البوت
+loadCascade().then(prepareEyes).catch((e) => console.error('[عين] كاشف الوجه:', e?.message || e));
+
 // تمويه الصورة (بكسلة) لتصعيب التعرف عليها
 async function pixelate(buf, blocks) {
     try {
@@ -213,17 +276,6 @@ async function pixelate(buf, blocks) {
         const small = await sharp(base).resize(blocks, Math.max(1, Math.round(blocks * H / W)), { fit: 'fill' }).toBuffer();
         return await sharp(small).resize(W, H, { kernel: 'nearest' }).jpeg({ quality: 85 }).toBuffer();
     } catch (e) { return buf; }
-}
-// يقصّ العينين فقط بعد كشف الوجه (getImages لا تمرر إلا صوراً كُشف وجهها)
-async function cropEyes(buf) {
-    try { return await cropAnimeEyes(buf); }
-    catch (e) {   // كاشف الوجه غير متاح: نقصّ الشريط الذي تقع فيه العينان غالباً
-        console.error('[عين] كاشف الوجه:', e?.message || e);
-        const sharp = (await import('sharp')).default;
-        const base = await sharp(buf, { failOn: 'none' }).rotate().toBuffer();
-        const { width, height } = await sharp(base).metadata();
-        return sharp(base).extract({ left: 0, top: Math.round(height * 0.25), width, height: Math.max(1, Math.round(height * 0.25)) }).resize({ width: 900 }).jpeg({ quality: 90 }).toBuffer();
-    }
 }
 async function sendImages(g, bufs, caption) {
     // صورة واحدة فقط وبدون زر
@@ -772,11 +824,13 @@ async function charGame(ctx, mode) {
     const { sock, from } = ctx;
     if (games.has(from) || ctx.hasActiveGame?.()) return sock.sendMessage(from, { text: '⚠️ توجد لعبة قيد التشغيل! اكتبوا ' + bt('.انهاء_اللعبة') });
     const M = MODES[mode];
-    let ch = rnd(CHARACTERS);
+    const ready = mode === 'eyes' ? nextEyes : null;
+    if (ready) nextEyes = null;
+    let ch = ready ? ready.ch : rnd(CHARACTERS);
     const g = { type: 'char', mode, sock, from, bank: ctx.bank, hostIds: idsOf(ctx), ch, answers: [...ch.ar, ...ch.en], solved: false, nextCmd: (mode === 'blur' ? '.خمن_الشخصية' : mode === 'album' ? '.معرفة_الشخصية' : '.عين') + ' next' };
     games.set(from, g);
     await sock.sendMessage(from, { text: `${M.emoji} *جاري البحث عن الصور...* انتظر لحظات ⏳` });
-    let imgs = [];
+    let imgs = ready ? await ready.imgs : [];
     for (let i = 0; i < 4 && !imgs.length && games.get(from) === g; i++) {
         if (i) { ch = rnd(CHARACTERS); g.ch = ch; g.answers = [...ch.ar, ...ch.en]; }   // تعذرت صور هذه الشخصية: نجرب غيرها
         try { imgs = await getImages(ch.q + M.suffix, M.want, ch.q); } catch (e) { imgs = []; }
@@ -787,8 +841,9 @@ async function charGame(ctx, mode) {
     const head = box(M.emoji, M.title, mode === 'blur'
         ? `«🕵️ من هي هذه الشخصية؟ (الصورة مموّهة)\n⏳ الوقت: ${M.end / 1000} ثانية»`
         : `«🔎 من صاحب ${mode === 'eyes' ? 'هذه العيون' : 'هذه الصور'}؟\n🖼️ عدد الصور: ${imgs.length}\n⏳ الوقت: ${M.end / 1000} ثانية»`, 'اكتب اسم الشخصية في الشات — الأسرع يفوز');
-    const first = mode === 'blur' ? [await pixelate(imgs[0], 18)] : mode === 'eyes' ? [await cropEyes(imgs[0])] : imgs;
+    const first = mode === 'blur' ? [await pixelate(imgs[0], 18)] : imgs;
     await sendImages(g, first, head);
+    if (mode === 'eyes') prepareEyes();
     g.timer2 = setTimeout(async () => {
         if (games.get(from) !== g || g.solved) return;
         if (mode === 'blur') await sendImages(g, [await pixelate(imgs[0], 54)], `💡 *تلميح:* الأنمي ↞ ${ch.anime}\n(الصورة أوضح الآن)`);
@@ -812,7 +867,6 @@ async function eyeBrowse(ctx, query) {
     let imgs = [];
     try { imgs = await getImages(`${q} anime eyes close up`, 1, found ? found.q : query); } catch (e) { imgs = []; }
     if (!imgs.length) return sock.sendMessage(from, { text: '❌ لم أجد صوراً لهذه الشخصية. جرّب اسماً آخر (مثال: .عين ايرين).' });
-    imgs = [await cropEyes(imgs[0])];
     await sendAnswerForm({ sock, from, nextCmd: `.عين ${query} next` }, box('👁️', 'عُـيُـونُ الـشَّـخْـصِـيَّـة', `«🎴 الشخصية ↞ ${found ? found.ar[0] : query}\n🖼️ عدد الصور ↞ ${imgs.length}»`, 'للعبة التخمين اكتب .عين فقط'), imgs[0]);
 }
 
