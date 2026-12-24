@@ -14,6 +14,7 @@ import { sendSectionWithButtons, sendPackCard, sendImageCarousel, sendVideoCarou
 import { DlError, warmupYtdlp } from './lib/dl.js';
 import { buildMoreDownloadHandlers, MORE_COMMANDS, MORE_LINK_COMMANDS, MORE_HEAVY } from './moredl.js';
 import { cmdYtSearch } from './ytsearch.js';
+import { CHARACTERS } from './animeData.js';
 import { cmdSoundSticker, cmdSoundPack } from './soundsticker.js';
 
 const PACK = '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』';
@@ -1744,12 +1745,61 @@ async function generateImage(prompt) {
     if (item?.b64_json) return Buffer.from(item.b64_json, 'base64');
     return (await httpBuffer(item?.url, 15 * 1024 * 1024, { timeout: 60000 })).buf;
 }
+// «تخيل»: نتعرف على شخصيات الأنمي في الطلب حتى لا تُترجم أسماؤها خطأً فتأتي صورة عشوائية
+const LOOKS = {
+    'Eren Yeager': 'young man, shoulder-length dark brown hair tied in a loose bun, sharp green eyes, Survey Corps jacket with wings emblem',
+    'Mikasa Ackerman': 'young woman, short black hair, dark grey eyes, red scarf, Survey Corps jacket',
+    'Levi Ackerman': 'short man, black undercut hair, narrow grey eyes, white cravat, Survey Corps cloak',
+    'Satoru Gojo': 'tall man, spiky white hair, vivid bright blue eyes, black high-collar uniform, black blindfold pulled down',
+    'Yuji Itadori': 'teenage boy, short spiky pink hair with dark undercut, dark uniform with red hood',
+    'Ryomen Sukuna': 'man with spiky pink hair, black tattoo lines on face, four red eyes, white kimono',
+    'Naruto Uzumaki': 'spiky blond hair, blue eyes, three whisker marks on each cheek, orange and black jacket, leaf headband',
+    'Sasuke Uchiha': 'spiky black hair, dark eyes, pale skin, dark high-collar shirt',
+    'Itachi Uchiha': 'long black hair tied back, red eyes, lines under the eyes, black cloak with red clouds',
+    'Kakashi Hatake': 'spiky silver hair, mask over lower face, headband covering one eye, green vest',
+    'Monkey D Luffy': 'slim young man, messy black hair, scar under left eye, straw hat, open red vest',
+    'Roronoa Zoro': 'muscular man, short green hair, scar over left eye, three swords',
+    'Son Goku': 'muscular man, tall spiky black hair, orange and blue martial arts uniform',
+    'Tanjiro Kamado': 'teenage boy, dark reddish hair, scar on forehead, green and black checkered haori',
+    'Killua Zoldyck': 'boy, fluffy silver-white hair, blue eyes, pale skin',
+    'Ken Kaneki': 'young man, white hair, one red and black eye, black leather mask',
+    'Light Yagami': 'young man, neat light brown hair, brown eyes, suit and red tie'
+};
+const plain = (s) => String(s).replace(/[\u064b-\u065f\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').toLowerCase();
+export function findCharacters(request) {
+    let text = ` ${plain(request).replace(/[،,.؟?!]+/g, ' ').replace(/\s+/g, ' ').trim()} `;
+    const names = CHARACTERS.filter((ch) => !ch.exact)
+        .flatMap((ch) => [...ch.ar, ...ch.en].map((a) => ({ a: plain(a), ch })))
+        .filter((n) => n.a.length >= 3 && n.a !== 'جون')
+        .sort((x, y) => y.a.length - x.a.length);
+    const found = [];
+    for (const { a, ch } of names) {
+        const re = new RegExp(` (و ?)?${a}(?= )${a === 'ايس' ? '(?! كريم)' : ''}`, 'g');
+        if (!re.test(text)) continue;
+        text = text.replace(re, (m, and) => ` ${and ? 'و ' : ''}${ch.q} `);
+        if (!found.includes(ch)) found.push(ch);
+    }
+    return { found, text: text.replace(/\s+/g, ' ').trim() };
+}
+function characterPrompt(found, scene, request) {
+    const style = /انمي|أنمي|كرتون|رسم|anime|cartoon|drawing/i.test(request)
+        ? 'High quality anime illustration'
+        : 'Photorealistic live-action cinematic photograph, real human skin and hair, natural light, sharp detail';
+    const people = found.map((ch) => `${ch.q}, the character from the anime series${LOOKS[ch.q] ? ` (${LOOKS[ch.q]})` : ''}`).join('; ');
+    return `${style}. Exactly ${found.length} character(s), faces clearly visible, no one else: ${people}. Keep every character distinct with their own hair, eyes and outfit. Scene: ${scene}`;
+}
+
 async function cmdImagine(c) {
     const request = argOrQuoted(c);
     if (!request) return c.reply('📌 اكتب وصف الصورة، مثال: `.تخيل قلعة على جبل وقت الغروب`');
     await c.reply('🎨 جاري توليد الصورة، انتظر قليلاً...');
     let prompt;
-    try {
+    const { found, text } = findCharacters(request);
+    if (found.length) {
+        let scene = text;
+        try { scene = (await gtranslate(text, 'en')).text || text; } catch (e) { /* نكمل بالنص كما هو */ }
+        prompt = characterPrompt(found, scene, request);
+    } else try {
         // في الخدمة المجانية نكتفي بالترجمة حتى لا يُستهلك دور النص
         prompt = aiEndpoint().free ? (await gtranslate(request, 'en')).text || request : await aiChat([
             { role: 'system', content: 'Rewrite the request as one English prompt for an image generator. Keep every subject, count, color, position, action and setting exactly as asked, and add no new subjects. Unless another style is requested (anime, cartoon, drawing...), describe it as a realistic photograph with natural light and fine detail. Reply with the prompt only.' },
