@@ -1,6 +1,7 @@
 // ============ anime.js : ألعاب وفعاليات الأنمي (مافيا، برا السالفة، مسابقات، صور...) ============
 import { QUIZ, EMOJI_PUZZLES, CHARACTERS, BARA_WORDS } from './animeData.js';
 import { cropAnimeEyes } from './animeface.js';
+import { findImageUrls } from './features.js';
 import { sendImageWithQuickReply, sendSelectList } from './menu.js';
 import { GUESS_ANIME, GUESS_CHARS, guessEval, guessIsAsk, guessAI, guessNz } from './guessData.js';
 
@@ -128,18 +129,25 @@ function nameScore(wanted, got) {
 }
 // الأفضل مطابقةً، وعند التساوي الأشهر (القائمة مرتبة بالشهرة)
 const bestMatch = (name, list, nameOf) => list.map((x) => ({ x, s: nameScore(name, nameOf(x)) })).filter((m) => m.s).sort((p, q) => q.s - p.s)[0]?.x;
+// Jikan توقفت في أكتوبر 2026، و Tenrai بديلها بنفس شكل البيانات
+const MAL_API = 'https://api.tenrai.org/v1';
 async function jikanUrls(name) {
     try {
         const axios = await axiosLib();
         const words = String(name).split(/\s+/).filter((w) => w.length > 1).sort((a, b) => b.length - a.length);
         for (const q of [...new Set([name, ...words])]) {
-            const s = await axios.get(`https://api.jikan.moe/v4/characters?q=${encodeURIComponent(q)}&order_by=favorites&sort=desc&limit=15`, { timeout: 15000 });
+            const s = await axios.get(`${MAL_API}/characters?q=${encodeURIComponent(q)}&order_by=favorites&sort=desc&limit=15`, { timeout: 15000 });
             const hit = bestMatch(name, s.data?.data || [], (c) => c.name);
             if (!hit) continue;
-            const p = await axios.get(`https://api.jikan.moe/v4/characters/${hit.mal_id}/pictures`, { timeout: 15000 });
-            return (p.data?.data || []).map((it) => it?.jpg?.image_url).filter(Boolean);
+            const main = hit.images?.jpg?.image_url;
+            let pics = [];
+            try {
+                const p = await axios.get(`${MAL_API}/characters/${hit.mal_id}/pictures`, { timeout: 15000 });
+                pics = (p.data?.data || []).map((it) => it?.jpg?.image_url);
+            } catch (e) { /* تكفي الصورة الرئيسية */ }
+            return [...new Set([main, ...pics])].filter((u) => u && !u.includes('questionmark'));
         }
-    } catch (e) { /* ننتقل للمصدر التالي */ }
+    } catch (e) { console.error('[صور-tenrai]', e?.message || e); }
     return [];
 }
 async function anilistUrls(name) {
@@ -161,6 +169,15 @@ async function downloadImage(url) {
     if (buf.length < 4000) throw new Error('too small');
     return buf;
 }
+// نحفظ روابط كل شخصية حتى لا تُرفض الطلبات المتكررة من المصادر
+const urlCache = new Map();
+async function cachedUrls(key, fetcher) {
+    const hit = urlCache.get(key);
+    if (hit && Date.now() - hit.t < 6 * 60 * 60 * 1000) return hit.urls;
+    const urls = await fetcher();
+    if (urls.length) urlCache.set(key, { t: Date.now(), urls });
+    return urls;
+}
 // يرجع حتى want صورة (Buffers) للشخصية المطلوبة نفسها
 async function getImages(query, want, jikanName) {
     // الاسم الإنجليزي الكامل للشخصية بدون اسم الأنمي الملحق بعبارة البحث
@@ -168,11 +185,16 @@ async function getImages(query, want, jikanName) {
     const name = known ? [...known.en].sort((a, b) => b.length - a.length)[0] : jikanName;
     const eyes = query.includes('eyes');
     const out = [];
-    for (const source of [jikanUrls, anilistUrls]) {
-        for (const url of shuffle(await source(name)).slice(0, 8)) {
+    const sources = [
+        ['mal', () => jikanUrls(name)],
+        ['anilist', () => anilistUrls(name)],
+        ['web', () => findImageUrls([`${jikanName} anime`], 3)]   // احتياطي: Pinterest ثم Bing
+    ];
+    for (const [id, fetcher] of sources) {
+        for (const url of shuffle(await cachedUrls(id + '|' + name, fetcher)).slice(0, 8)) {
             try {
                 const buf = await downloadImage(url);
-                if (eyes && !(await cropAnimeEyes(buf))) continue;   // لا وجه واضح: نجرب صورة أخرى
+                if (eyes && !(await cropEyes(buf))) continue;   // لا وجه واضح: نجرب صورة أخرى
                 out.push(buf);
             } catch (e) { /* صورة تالفة: التالية */ }
             if (out.length >= want) return out;
@@ -194,7 +216,14 @@ async function pixelate(buf, blocks) {
 }
 // يقصّ العينين فقط بعد كشف الوجه (getImages لا تمرر إلا صوراً كُشف وجهها)
 async function cropEyes(buf) {
-    return cropAnimeEyes(buf);
+    try { return await cropAnimeEyes(buf); }
+    catch (e) {   // كاشف الوجه غير متاح: نقصّ الشريط الذي تقع فيه العينان غالباً
+        console.error('[عين] كاشف الوجه:', e?.message || e);
+        const sharp = (await import('sharp')).default;
+        const base = await sharp(buf, { failOn: 'none' }).rotate().toBuffer();
+        const { width, height } = await sharp(base).metadata();
+        return sharp(base).extract({ left: 0, top: Math.round(height * 0.25), width, height: Math.max(1, Math.round(height * 0.25)) }).resize({ width: 900 }).jpeg({ quality: 90 }).toBuffer();
+    }
 }
 async function sendImages(g, bufs, caption) {
     // صورة واحدة فقط وبدون زر
@@ -743,12 +772,15 @@ async function charGame(ctx, mode) {
     const { sock, from } = ctx;
     if (games.has(from) || ctx.hasActiveGame?.()) return sock.sendMessage(from, { text: '⚠️ توجد لعبة قيد التشغيل! اكتبوا ' + bt('.انهاء_اللعبة') });
     const M = MODES[mode];
-    const ch = rnd(CHARACTERS);
+    let ch = rnd(CHARACTERS);
     const g = { type: 'char', mode, sock, from, bank: ctx.bank, hostIds: idsOf(ctx), ch, answers: [...ch.ar, ...ch.en], solved: false, nextCmd: (mode === 'blur' ? '.خمن_الشخصية' : mode === 'album' ? '.معرفة_الشخصية' : '.عين') + ' next' };
     games.set(from, g);
     await sock.sendMessage(from, { text: `${M.emoji} *جاري البحث عن الصور...* انتظر لحظات ⏳` });
     let imgs = [];
-    try { imgs = await getImages(ch.q + M.suffix, M.want, ch.q); } catch (e) { imgs = []; }
+    for (let i = 0; i < 4 && !imgs.length && games.get(from) === g; i++) {
+        if (i) { ch = rnd(CHARACTERS); g.ch = ch; g.answers = [...ch.ar, ...ch.en]; }   // تعذرت صور هذه الشخصية: نجرب غيرها
+        try { imgs = await getImages(ch.q + M.suffix, M.want, ch.q); } catch (e) { imgs = []; }
+    }
     if (games.get(from) !== g) return;   // أُنهيت اللعبة أثناء التحميل
     if (!imgs.length) { endGame(g); return sock.sendMessage(from, { text: '❌ تعذر جلب الصور حالياً، حاول بعد قليل.' }); }
     g.imgs = imgs;
