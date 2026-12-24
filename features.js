@@ -1221,7 +1221,7 @@ async function bingUrls(q, aspect) {
     } catch (e) { logErr('صور-bing', e); }
     return urls;
 }
-async function findImageUrls(queries, want, aspect) {
+export async function findImageUrls(queries, want, aspect) {
     const urls = [], seen = new Set();
     const add = (list) => { for (const u of list) if (!seen.has(u)) { seen.add(u); urls.push(u); } };
     for (const q of queries) {
