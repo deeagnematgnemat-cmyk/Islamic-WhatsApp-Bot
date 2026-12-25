@@ -70,7 +70,7 @@ export function isFeatureLinkCommand(body) {
 }
 
 // ---------------------------------------------------------------- نصوص الأقسام
-export const STICKER_SECTION = `🏷️ 𝑺𝑻𝑰𝑪𝑲𝑬𝑹𝑺  ┊  قِـسْـمُ الـمَـلْـصَـقَـات
+export const STICKER_SECTION = `🏷️ 𝑺𝑻𝑰𝑪𝑲𝑬𝑹𝑺  ┊  ⋆｡˚ ❀ قِـسْـمُ الـمَـلْـصَـقَـات ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -96,7 +96,7 @@ export const STICKER_SECTION = `🏷️ 𝑺𝑻𝑰𝑪𝑲𝑬𝑹𝑺  ┊  �
 ┈┈┈┈┈┈┈┈┈
 𝑺𝑻𝑰𝑪𝑲𝑬𝑹𝑺`;
 
-export const IMAGE_SECTION = `🖼️ 𝑰𝑴𝑨𝑮𝑬𝑺  ┊  قِـسْـمُ الـصُّـوَر
+export const IMAGE_SECTION = `🖼️ 𝑰𝑴𝑨𝑮𝑬𝑺  ┊  ⋆｡˚ ❀ قِـسْـمُ الـصُّـوَر ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -125,7 +125,7 @@ export const IMAGE_SECTION = `🖼️ 𝑰𝑴𝑨𝑮𝑬𝑺  ┊  قِـسْ�
 ┈┈┈┈┈┈┈┈┈
 𝑰𝑴𝑨𝑮𝑬𝑺`;
 
-export const DOWNLOAD_SECTION = `📥 𝑫𝑶𝑾𝑵𝑳𝑶𝑨𝑫𝑺  ┊  قِـسْـمُ الـتَّـنْـزِيـل
+export const DOWNLOAD_SECTION = `📥 𝑫𝑶𝑾𝑵𝑳𝑶𝑨𝑫𝑺  ┊  ⋆｡˚ ❀ قِـسْـمُ الـتَّـنْـزِيـل ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -168,7 +168,7 @@ export const DOWNLOAD_SECTION = `📥 𝑫𝑶𝑾𝑵𝑳𝑶𝑨𝑫𝑺  ┊ 
 ┈┈┈┈┈┈┈┈┈
 𝑫𝑶𝑾𝑵𝑳𝑶𝑨𝑫𝑺`;
 
-export const AI_SECTION = `🤖 𝑨𝑰  ┊  قِـسْـمُ الـذَّكَـاءِ الاصْـطِـنَـاعِـيّ
+export const AI_SECTION = `🤖 𝑨𝑰  ┊  ⋆｡˚ ❀ قِـسْـمُ الـذَّكَـاءِ الاصْـطِـنَـاعِـيّ ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
