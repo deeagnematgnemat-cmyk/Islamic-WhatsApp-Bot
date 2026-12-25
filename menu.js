@@ -1,5 +1,6 @@
 // ============ الأزرار التفاعلية مع استمارة .بوت (رسالة واحدة) ============
 import * as baileysNs from '@whiskeysockets/baileys';
+import { gifMedia } from './gifform.js';
 
 const B = (baileysNs.default && baileysNs.default.generateWAMessageFromContent) ? baileysNs.default : baileysNs;
 const { generateWAMessageFromContent, prepareWAMessageMedia } = B;
@@ -107,12 +108,18 @@ async function relayInteractive(sock, jid, interactiveMessage, { noForward = fal
     await sock.relayMessage(jid, msg.message, { messageId: msg.key.id, additionalNodes: nodes });
 }
 
+// رأس الاستمارة بصورة على شكل GIF
+async function gifHeader(sock, image) {
+    const media = await prepareWAMessageMedia(await gifMedia(image), { upload: sock.waUploadToServer });
+    if (media?.videoMessage) return { hasMediaAttachment: true, videoMessage: { ...media.videoMessage, gifPlayback: true } };
+    return media?.imageMessage ? { hasMediaAttachment: true, imageMessage: media.imageMessage } : { hasMediaAttachment: false };
+}
+
 // استمارة المؤثرات: صورة + نص + زر «عرض المؤثرات» يفتح قائمة أزرار نسخ
 export async function sendEffectsForm(sock, jid, { text, footer, image, mentionJid, groups }) {
     let header = { hasMediaAttachment: false };
     try {
-        const media = await prepareWAMessageMedia({ image }, { upload: sock.waUploadToServer });
-        if (media?.imageMessage) header = { hasMediaAttachment: true, imageMessage: media.imageMessage };
+        header = await gifHeader(sock, image);
     } catch (e) { console.error('تعذر رفع صورة المؤثرات:', e?.message || e); }
     const buttons = [{ name: 'single_select', buttonParamsJson: JSON.stringify({ has_multiple_buttons: true }) }];
     const dividers = [];
@@ -200,8 +207,7 @@ export async function sendSectionWithButtons(sock, jid, text, imageUrl, mentionJ
         let header = { hasMediaAttachment: false };
         if (imageUrl) {
             try {
-                const media = await prepareWAMessageMedia({ image: { url: imageUrl } }, { upload: sock.waUploadToServer });
-                if (media && media.imageMessage) header = { hasMediaAttachment: true, imageMessage: media.imageMessage };
+                header = await gifHeader(sock, imageUrl);
             } catch (e) {}
         }
         await relayInteractive(sock, jid, {
@@ -225,8 +231,7 @@ export async function sendCardWithButtons(sock, jid, { title = '', subtitle = ''
         let header = { ...(title ? { title } : {}), ...(subtitle ? { subtitle } : {}), hasMediaAttachment: false };
         if (image) {
             try {
-                const media = await prepareWAMessageMedia({ image: Buffer.isBuffer(image) ? image : { url: image } }, { upload: sock.waUploadToServer });
-                if (media && media.imageMessage) header = { ...header, hasMediaAttachment: true, imageMessage: media.imageMessage };
+                header = { ...header, ...(await gifHeader(sock, image)) };
             } catch (e) { console.error('تعذر رفع صورة البطاقة:', e?.message || e); }
         }
         await relayInteractive(sock, jid, {
@@ -355,8 +360,7 @@ export async function sendSectionsList(sock, jid, mentionJid) {
 export async function sendPackCard(sock, jid, { image, text, url, buttonText = 'عرض مجموعة الملصقات', mentionJid }) {
     let header = { hasMediaAttachment: false };
     if (image) {
-        const media = await prepareWAMessageMedia({ image: typeof image === 'string' ? { url: image } : image }, { upload: sock.waUploadToServer });
-        if (media && media.imageMessage) header = { hasMediaAttachment: true, imageMessage: media.imageMessage };
+        header = await gifHeader(sock, image);
     }
     await relayInteractive(sock, jid, {
         header,
@@ -369,11 +373,12 @@ export async function sendPackCard(sock, jid, { image, text, url, buttonText = '
 }
 
 // صورة (Buffer أو رابط) مع نص وأزرار رد سريع تحتها: buttons = [{ text, id }]
-export async function sendImageWithButtons(sock, jid, { image, text, buttons = [], mentionJid }) {
-    const media = await prepareWAMessageMedia({ image: typeof image === 'string' ? { url: image } : image }, { upload: sock.waUploadToServer });
-    if (!media || !media.imageMessage) throw new Error('IMAGE_UPLOAD_FAILED');
+export async function sendImageWithButtons(sock, jid, { image, text, buttons = [], mentionJid, gif = false }) {
+    const gifHead = gif ? await gifHeader(sock, image) : null;
+    const media = gifHead ? null : await prepareWAMessageMedia({ image: typeof image === 'string' ? { url: image } : image }, { upload: sock.waUploadToServer });
+    if (!gifHead && (!media || !media.imageMessage)) throw new Error('IMAGE_UPLOAD_FAILED');
     await relayInteractive(sock, jid, {
-        header: { hasMediaAttachment: true, imageMessage: media.imageMessage },
+        header: gifHead || { hasMediaAttachment: true, imageMessage: media.imageMessage },
         body: { text: text || ' ' },
         ...(mentionJid ? { contextInfo: { mentionedJid: [mentionJid] } } : {}),
         nativeFlowMessage: { buttons: buttons.map((b) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: b.text, id: b.id }) })) }
