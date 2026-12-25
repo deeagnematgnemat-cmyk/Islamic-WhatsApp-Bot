@@ -315,7 +315,7 @@ const DEVELOPER_NUMBER = '962796163926';
 // ===== حماية أوامر المطور داخل البوتات الفرعية =====
 // البوت الفرعي لا يقبل أوامر المطور إلا من حساب المطور الأساسي أو حساب البوت الرئيسي
 const MAIN_BOT_NUMBER = String(global.botnumber || '962795106901').replace(/[^0-9]/g, '');
-const DEV_ONLY_COMMANDS = ['7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات'];
+const DEV_ONLY_COMMANDS = ['ارفعني', '7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات'];
 function isMainAccount(senderJid) {
 const n = String(senderJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 return !!n && (n === DEVELOPER_NUMBER || n === MAIN_BOT_NUMBER);
@@ -528,7 +528,7 @@ validCommands.push(...islamicCommandNames);
 validCommands.push(...animeCommandNames);
 validCommands.push(...extrasCommandNames);
 validCommands.push(...botRadarCommandNames);
-validCommands.push('تفاعل_فرعي');
+validCommands.push('تفاعل_فرعي', 'ارفعني');
 validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتراضي');
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
 validCommands.push('قوانين', 'ضبط_قوانين', 'منشن_المشرفين', 'حظر_اكواد', 'سماح_اكواد', 'غير_المتفاعلين', 'طرد_غير_المتفاعلين', 'قفل_مؤقت', 'جدولة_قفل');
@@ -2132,7 +2132,7 @@ if (await handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: is
 if (!isGroup && await handleAnimePrivate({ sock, msg, from, sender, isGroup, cmd, cmdBase, bank: animeBank })) return;
 
 // أوامر تحتاج مجموعة؛ كل ما عداها يعمل في الخاص أيضاً
-const GROUP_ONLY = new Set([...GE_CMDS, ...GF_CMDS, ...botRadarCommandNames, 'تفعيل ادمن', 'توقيف ادمن', 'تفعيل ترحيب', 'توقيف ترحيب', 'تفعيل توديع', 'توقيف توديع',
+const GROUP_ONLY = new Set([...GE_CMDS, ...GF_CMDS, ...botRadarCommandNames, 'ارفعني', 'تفعيل ادمن', 'توقيف ادمن', 'تفعيل ترحيب', 'توقيف ترحيب', 'تفعيل توديع', 'توقيف توديع',
     '1', 'قفل', 'غلق', 'فتح', 'حذف', 'مسح', 'الكل', 'منشن', 'رفع', 'ترقية', 'ازل', 'تنزيل', 'طرد', 'بوم', 'خفي', 'كتم', 'الغاء_كتم', 'فك_كتم', 'اضف_انذار', 'ازل_انذار', 'حذف_انذار', 'صفر', 'عدد_الانذارات', 'قائمة_الانذارات',
     'تغيير_ترحيب', 'تغيير_توديع', 'ترحيب_افتراضي', 'توديع_افتراضي', 'صورة_الترحيب', 'صورة_للترحيب_افتراضي', 'تغيير_الاسم', 'تغيير_الوصف', 'رابط_الجروب', 'الرابط',
     'تفعيل_كشف_المحذوف', 'توقيف_كشف_المحذوف', 'قائمة_المحذوف', 'تفعيل_كشف_المعدل', 'توقيف_كشف_المعدل', 'قائمة_المعدل',
@@ -2273,6 +2273,16 @@ if (cmdBase === 'طرد') {
         return sendBotMessage(sock, from, { text, mentions: [targetUser, sender] });    
     } catch (e) { return sendBotMessage(sock, from, { text: '❌ فشل طرد العضو، تأكد أن البوت مشرف.' }); }    
 }    
+
+// .ارفعني : يرفع المطور الذي طلب الأمر إلى مشرف (البوت يجب أن يكون مشرفاً)
+if (cmdBase === 'ارفعني') {
+    if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
+    try {
+        const res = await sock.groupParticipantsUpdate(from, [sender], 'promote');
+        if (String(res?.[0]?.status) !== '200') throw new Error('status ' + res?.[0]?.status);
+        return sendBotMessage(sock, from, { text: `👑 تم رفعك مشرفاً @${sender.split('@')[0]}`, mentions: [sender] });
+    } catch (e) { return sendBotMessage(sock, from, { text: '❌ تعذر الرفع، تأكد أن البوت مشرف.' }); }
+}
 
 if (cmdBase === 'بوم') {
     if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطور الأساسي فقط!' });
@@ -3752,6 +3762,7 @@ if (cmdBase === '7' || cmd === 'المطور' || cmd === 'مطور') {
 ◦ ✧ .ازل_نخبة @منشن
 ◦ 📜 .عرض_نخبة
 ◦ 📋 .قائمة_المطورين
+◦ ⬆️ .ارفعني
 
 ❖ 𝟎𝟑 ┊ إدارة المنصّبات
 ◦ 💣 .بوم
