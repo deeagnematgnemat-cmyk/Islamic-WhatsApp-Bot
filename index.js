@@ -8,6 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import http from 'http';
+import { handleWebsite } from './website.js';
 import { initSubBots, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks } from './subbot.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
@@ -21,6 +22,7 @@ import { extrasCommandNames, checkSpam, findBannedWord, handleExtrasCommand, han
 
 const PORT = process.env.PORT || 8080;
 const server = http.createServer((req, res) => {
+    if (handleWebsite(req, res, MAIN_BOT_NUMBER)) return;
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Eren Bot is running successfully!\n');
 });
