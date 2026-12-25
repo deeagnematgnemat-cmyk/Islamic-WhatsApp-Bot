@@ -5,8 +5,9 @@ import { gifMedia } from './gifform.js';
 const B = (baileysNs.default && baileysNs.default.generateWAMessageFromContent) ? baileysNs.default : baileysNs;
 const { generateWAMessageFromContent, prepareWAMessageMedia } = B;
 
-// ===== تصميم موحّد لأسماء الأقسام والأزرار: 𓆩 𝑹𝑶𝒀𝑨𝑳 𓆪 ┊ الـمـطـوّر =====
-const ROYAL_PREFIX = '𓆩 𝑹𝑶𝒀𝑨𝑳 𓆪 ┊ ';
+// ===== تصميم موحّد لأسماء الأقسام والأزرار: ⋆｡˚ ❀ الـمـطـوّر ❀ ˚｡⋆ =====
+const DECO_START = '⋆｡˚ ❀ ';
+const DECO_END = ' ❀ ˚｡⋆';
 const NON_JOIN = new Set('اأإآدذرزوؤةىء');
 const isArLetter = (ch) => !!ch && /[\u0621-\u064A]/.test(ch);
 function tatweel(str) {
@@ -25,10 +26,12 @@ function tatweel(str) {
     }
     return out;
 }
+// زخرفة نص الزر كما هو (مع الإيموجي)
+export const deco = (label) => (label ? DECO_START + tatweel(String(label)) + DECO_END : label);
 export function royal(label) {
     const t = String(label || '').trim();
-    if (!t || t.startsWith('𓆩')) return t;
-    return ROYAL_PREFIX + tatweel(t.replace(/^[^\u0600-\u06FFA-Za-z0-9]+/, ''));
+    if (!t || t.startsWith(DECO_START)) return t;
+    return DECO_START + tatweel(t.replace(/^[^\u0600-\u06FFA-Za-z0-9]+/, '')) + DECO_END;
 }
 
 const CHANNEL_URL = 'https://whatsapp.com/channel/0029VbAyOwm3mFY0ohjZCB04';
@@ -38,7 +41,7 @@ const row = (title, description, n) => ({ header: '', title, description, id: `.
 
 const SECTIONS = [
     {
-        title: 'الأقسام الأساسية',
+        title: '⋆｡˚ ❀ الأقـسـام الأسـاسـيـة ❀ ˚｡⋆',
         rows: [
             row(royal('الحماية'), 'أوامر الحماية والإنذارات', 1),
             row(royal('الترفيه والألعاب'), 'أوامر الألعاب والفعاليات', 2),
@@ -49,7 +52,7 @@ const SECTIONS = [
         ]
     },
     {
-        title: 'أقسام إضافية',
+        title: '⋆｡˚ ❀ أقـسـام إضـافـيـة ❀ ˚｡⋆',
         rows: [
             row(royal('المطوّر'), 'أوامر المطور والنظام', 7),
             row(royal('الإدارة'), 'أوامر إدارة المجموعة', 8),
@@ -64,7 +67,7 @@ const SECTIONS = [
         ]
     },
     {
-        title: 'الأدوات',
+        title: '⋆｡˚ ❀ الأدوات ❀ ˚｡⋆',
         rows: [
             row(royal('الأدوات'), 'مواقيت الصلاة وحاسبة وعملات وطقس وزخرفة', 17)
         ]
@@ -74,7 +77,7 @@ const SECTIONS = [
 const BUTTONS = () => [
     { name: 'single_select', buttonParamsJson: JSON.stringify({ title: royal('الأقسام'), sections: SECTIONS }) },
     { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: royal('قناة المطوّر'), url: CHANNEL_URL, merchant_url: CHANNEL_URL }) },
-    { name: 'single_select', buttonParamsJson: JSON.stringify({ title: royal('المطوّر'), sections: [{ title: 'المطور', rows: [{ header: '', title: royal('المطوّر'), description: 'استمارة تعريفية بالمطور', id: '.devinfo_form' }] }] }) }
+    { name: 'single_select', buttonParamsJson: JSON.stringify({ title: royal('المطوّر'), sections: [{ title: '⋆｡˚ ❀ الـمـطـور ❀ ˚｡⋆', rows: [{ header: '', title: royal('المطوّر'), description: 'استمارة تعريفية بالمطور', id: '.devinfo_form' }] }] }) }
 ];
 
 // مزوّد سياق إعادة التوجيه من القناة (يضبطه index.js) حتى تظهر رسائل الأزرار أيضاً «مُعاد توجيهها»
@@ -316,7 +319,7 @@ export async function sendImageWithQuickReply(sock, jid, image, caption, buttonT
             header,
             body: { text: caption || ' ' },
             ...(mentions && mentions.length ? { contextInfo: { mentionedJid: mentions } } : {}),
-            nativeFlowMessage: { buttons: [{ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: buttonText, id: buttonId }) }] }
+            nativeFlowMessage: { buttons: [{ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: deco(buttonText), id: buttonId }) }] }
         }, { noForward: true });
         return true;
     } catch (e) {
@@ -332,7 +335,7 @@ export async function sendSelectList(sock, jid, text, buttonTitle, rows) {
             header: { hasMediaAttachment: false },
             body: { text: text || ' ' },
             nativeFlowMessage: {
-                buttons: [{ name: 'single_select', buttonParamsJson: JSON.stringify({ title: buttonTitle, sections: [{ title: buttonTitle, rows }] }) }]
+                buttons: [{ name: 'single_select', buttonParamsJson: JSON.stringify({ title: deco(buttonTitle), sections: [{ title: deco(buttonTitle), rows }] }) }]
             }
         }, { noForward: true });
         return true;
@@ -381,7 +384,7 @@ export async function sendImageWithButtons(sock, jid, { image, text, buttons = [
         header: gifHead || { hasMediaAttachment: true, imageMessage: media.imageMessage },
         body: { text: text || ' ' },
         ...(mentionJid ? { contextInfo: { mentionedJid: [mentionJid] } } : {}),
-        nativeFlowMessage: { buttons: buttons.map((b) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: b.text, id: b.id }) })) }
+        nativeFlowMessage: { buttons: buttons.map((b) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: deco(b.text), id: b.id }) })) }
     }, { noForward: true });
 }
 
