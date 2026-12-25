@@ -107,6 +107,31 @@ async function relayInteractive(sock, jid, interactiveMessage, { noForward = fal
     await sock.relayMessage(jid, msg.message, { messageId: msg.key.id, additionalNodes: nodes });
 }
 
+// استمارة المؤثرات: صورة + نص + زر «عرض المؤثرات» يفتح قائمة أزرار نسخ
+export async function sendEffectsForm(sock, jid, { text, footer, image, mentionJid, groups }) {
+    let header = { hasMediaAttachment: false };
+    try {
+        const media = await prepareWAMessageMedia({ image }, { upload: sock.waUploadToServer });
+        if (media?.imageMessage) header = { hasMediaAttachment: true, imageMessage: media.imageMessage };
+    } catch (e) { console.error('تعذر رفع صورة المؤثرات:', e?.message || e); }
+    const buttons = [{ name: 'single_select', buttonParamsJson: JSON.stringify({ has_multiple_buttons: true }) }];
+    const dividers = [];
+    for (const g of groups) {
+        if (buttons.length > 1) dividers.push(buttons.length);
+        for (const i of g.items) buttons.push({ name: 'cta_copy', buttonParamsJson: JSON.stringify({ display_text: i.text, id: i.code, copy_code: i.code }) });
+    }
+    await relayInteractive(sock, jid, {
+        header,
+        body: { text },
+        footer: { text: footer },
+        ...(mentionJid ? { contextInfo: { mentionedJid: [mentionJid] } } : {}),
+        nativeFlowMessage: {
+            buttons,
+            messageParamsJson: JSON.stringify({ bottom_sheet: { in_thread_buttons_limit: 1, divider_indices: dividers, list_title: 'قائمة المؤثرات', button_title: 'عرض المؤثرات 🎧' } })
+        }
+    }, { plainInPrivate: true });
+}
+
 // يرسل الاستمارة نفسها (فيديو + نص) ومعها الأزرار في رسالة واحدة
 export async function sendFormWithButtons(sock, jid, text, videoUrl, mentionJid, isImage = false) {
     let header = { hasMediaAttachment: false };
