@@ -420,7 +420,7 @@ async function cmdCancel(ctx, args) {
 export async function handleIslamicCommand({ sock, from, sender, cmd, cmdBase, isSenderAdmin, isSenderDev, sendBotMessage }) {
     const base = cmdBase;
     const args = cmd.slice(base.length).trim();
-    const ctx = { sock, from, sender, send: sendBotMessage, isAdmin: !!(isSenderAdmin || isSenderDev) };
+    const ctx = { sock, from, sender, send: sendBotMessage, isAdmin: !!(isSenderAdmin || isSenderDev) || !from.endsWith('@g.us') };
     switch (base) {
         case 'سورة': case 'سوره': case 'surah':
             return await cmdSurah(ctx, args);
