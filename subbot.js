@@ -1,5 +1,6 @@
 // ============ نظام التنصيب (بوتات فرعية) - الحد الأقصى 10 ============
 import fs from 'fs';
+import { gifMedia } from './gifform.js';
 import path from 'path';
 import { sendSectionWithButtons, sendImageWithButtons } from './menu.js';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
@@ -320,7 +321,7 @@ async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
 
     if (cmdBase === '16' || cmdBase === 'الفرعي') {
         if (sock.isSubBot && !isOwner) { await reply('❌ هذا القسم لصاحب البوت والمطور فقط.'); return true; }
-        { const pp = await ppOf(sock, sender); if (!(await sendSectionWithButtons(sock, from, SECTION16_TEXT, pp, sender))) await sock.sendMessage(from, { image: { url: pp }, caption: SECTION16_TEXT, mentions: [sender] }, { quoted: msg }).catch(() => reply(SECTION16_TEXT)); }
+        { const pp = await ppOf(sock, sender); if (!(await sendSectionWithButtons(sock, from, SECTION16_TEXT, pp, sender))) await sock.sendMessage(from, { ...(await gifMedia({ url: pp })), caption: SECTION16_TEXT, mentions: [sender] }, { quoted: msg }).catch(() => reply(SECTION16_TEXT)); }
         return true;
     }
 
@@ -479,7 +480,7 @@ export async function handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBas
 
     const reply = (text, mentions) => sock.sendMessage(from, { text, ...(mentions ? { mentions } : {}) }, { quoted: msg });
 
-    if (isSection) { const secText = SECTION_TEXT.replace('__MAX__', MAX_SUBBOTS); const pp = await ppOf(sock, sender); if (!(await sendSectionWithButtons(sock, from, secText, pp, sender))) await sock.sendMessage(from, { image: { url: pp }, caption: secText, mentions: [sender] }, { quoted: msg }).catch(() => reply(secText)); return true; }
+    if (isSection) { const secText = SECTION_TEXT.replace('__MAX__', MAX_SUBBOTS); const pp = await ppOf(sock, sender); if (!(await sendSectionWithButtons(sock, from, secText, pp, sender))) await sock.sendMessage(from, { ...(await gifMedia({ url: pp })), caption: secText, mentions: [sender] }, { quoted: msg }).catch(() => reply(secText)); return true; }
 
     // التنصيب يعمل من البوت الرئيسي فقط (يمنع التنصيب المتسلسل)
     if (sock.isSubBot) {
@@ -550,7 +551,7 @@ export async function handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBas
         const text = '📲 *اختر طريقة التنصيب:*';
         try {
             await sendImageWithButtons(sock, from, {
-                image: 'https://i.ibb.co/3Y7vn8zZ/1001256689-1.png', text,
+                image: 'https://i.ibb.co/3Y7vn8zZ/1001256689-1.png', text, gif: true,
                 buttons: [{ text: 'عن طريق الواتساب', id: '.تنصيب واتساب' }, { text: 'عن طريق الموقع', id: '.تنصيب موقع' }]
             });
         } catch (e) {
