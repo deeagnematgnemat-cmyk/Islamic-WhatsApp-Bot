@@ -13,17 +13,17 @@ const PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}:root{color-scheme:dark}body{margin:0;background:#080102;color:#ffecec;font-family:Tajawal,sans-serif;text-align:center}
-main{max-width:500px;margin:auto}#art{position:relative;container-type:inline-size}#art>img{display:block;width:100%}
+main{max-width:500px;margin:auto}#art{position:relative;container-type:inline-size}#art>img{display:block;width:100%;height:max(150cqw,100svh)}
 #art>.o,#art>button{position:absolute;margin:0;border:0;padding:0;font:inherit;color:inherit}
 .o{display:flex;flex-direction:column;justify-content:center;align-items:center}
 .hi{background:#04010d;font-size:3.1cqw;line-height:1.6}.n{font-size:6.4cqw;font-weight:700;background:transparent;color:#ff4d55!important}
 select option{background:#160305}select.o{appearance:none;background:transparent;font-size:3.5cqw!important;direction:rtl}input.o{background:transparent;border:0;font-size:3.8cqw!important;text-align:left;outline-color:#ff2a3a}
 #go{background:transparent;cursor:pointer;border-radius:4cqw!important}#go:disabled{background:#0009}button:focus-visible{outline:2px solid #ff6a72}
-section{padding:0 18px 30px;line-height:1.9}#code{direction:ltr;display:flex;gap:5px;justify-content:center}
+section{padding:0 18px 30px;line-height:1.9}section:has(#full:empty):has(#msg:empty){height:0;padding:0;overflow:hidden}#code{direction:ltr;display:flex;gap:5px;justify-content:center}
 #code span{width:36px;line-height:46px;border-radius:8px;border:2px solid #ff2a3a;background:#24050a;font-size:20px;font-weight:700}
 #copy{font:inherit;color:#fff;background:#9c0f1c;border:1px solid #ff6a72;border-radius:10px;padding:10px 30px;margin-top:14px}
 ol{text-align:right}[hidden]{display:none!important}
-#dev{position:absolute;left:10.25%;top:91.15%;width:79.59%;aspect-ratio:815/130;background:url(/bg.webp?v=2) 50.24% 89.26%/125.65% auto;container-type:inline-size}
+#dev{position:absolute;left:10.25%;top:91.15%;width:79.59%;height:8.46%;background:url(/bg.webp?v=2) 50.24% 89.26%/125.65% 1181.5%;container-type:inline-size}
 #dev span{position:absolute;left:17.8%;top:28%;width:64.4%;height:46%;display:flex;align-items:center;justify-content:space-between;padding:0 2cqw;background:#2a0307;border-radius:2cqw;color:#fff;font-size:4.6cqw;font-weight:700;text-shadow:0 0 1.5cqw #ff2a3a}
 a:focus-visible{outline:2px solid #ff6a72}
 </style></head><body><main><div id="art">
@@ -71,7 +71,7 @@ const DEV_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Eren Bot | المطورين</title>
 <style>
 body{margin:0;background:#080102;font-family:Tahoma,sans-serif}main{max-width:500px;margin:auto;position:relative;container-type:inline-size}
-img{display:block;width:100%}#back{position:relative;display:block;margin:12px auto;width:79.59%;aspect-ratio:815/130;background:url(/bg.webp?v=2) 50.24% 89.26%/125.65% auto;container-type:inline-size}
+img{display:block;width:100%;height:max(150cqw,calc(100svh - 12.7cqw))}#back{position:relative;display:block;margin:0 auto;width:79.59%;aspect-ratio:815/130;background:url(/bg.webp?v=2) 50.24% 89.26%/125.65% auto;container-type:inline-size}
 #back span{position:absolute;left:17.8%;top:28%;width:64.4%;height:46%;display:flex;align-items:center;justify-content:space-between;padding:0 2cqw;background:#2a0307;border-radius:2cqw;color:#fff;font-size:4.6cqw;font-weight:700;text-shadow:0 0 1.5cqw #ff2a3a}
 main a{position:absolute;border-radius:3cqw;-webkit-tap-highlight-color:#ff2a3a55}a:focus-visible{outline:2px solid #ff6a72}
 .num{display:flex;align-items:center;justify-content:center;direction:ltr;background:#0d0203;color:#fff;text-decoration:none;font-size:2.8cqw;font-weight:700;white-space:nowrap}
