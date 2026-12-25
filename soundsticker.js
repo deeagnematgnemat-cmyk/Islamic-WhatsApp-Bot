@@ -7,6 +7,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
 import * as BaileysNs from '@whiskeysockets/baileys';
+import { tiktokSearch, getEditBuf } from './moredl.js';
 
 // نجرب أكثر من نسخة ffmpeg حتى لا يتوقف الأمر بسبب نسخة ناقصة أو مسار خاطئ
 // ffmpeg-static نسخة مرفقة مع المشروع تُستعمل إذا لم يوجد ffmpeg صالح على السيرفر
@@ -125,4 +126,43 @@ export async function cmdSoundSticker(c, { getTarget, download, videoSticker }) 
         console.error('[ملصق_صوتي]', e?.message || e);
         await c.reply('❌ تعذر تحويل الفيديو إلى ملصق صوتي. جرّب فيديو آخر أو أقصر.');
     } finally { fs.rmSync(input, { force: true }); }
+}
+
+// .بحث_صوتي <الاسم> : يبحث في تيك توك عن مقطع قصير فيه صوت ويرسله ملصقاً صوتياً واحداً
+export async function cmdSoundSearch(c, { videoSticker }) {
+    const name = String(c.args || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return c.reply('📌 الاستخدام: `.بحث_صوتي <اسم الشخصية>`\nمثال: `.بحث_صوتي غوجو`');
+    await c.reply(`🔎 جاري البحث عن ملصق صوتي لـ «${name}»...`);
+
+    const notes = [];
+    let list = await tiktokSearch(`${name} صوت`, notes);
+    if (!list.length) list = await tiktokSearch(name, notes);
+    // الأولوية: العنوان المطابق للاسم ثم المقطع القصير
+    const match = (v) => (v.title.toLowerCase().includes(name.toLowerCase()) ? 1 : 0);
+    const short = (v) => (v.duration && v.duration <= 15 ? 1 : 0);
+    list.sort((a, b) => (match(b) - match(a)) || (short(b) - short(a)));
+
+    let found = null;
+    for (const v of list.slice(0, 4)) {
+        const input = path.join(os.tmpdir(), `snd_s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+        try {
+            const video = await getEditBuf(v, notes);
+            if (!video) continue;
+            fs.writeFileSync(input, video);
+            const { seconds, hasAudio } = await probe(input);
+            if (!hasAudio) continue;
+            const audio = await extractAudio(input);
+            const sticker = await videoSticker(video, MAX_STICKER);
+            if (!sticker.includes('ANMF')) continue; // بلا حركة
+            found = { sticker, audio, mimetype: 'audio/ogg; codecs=opus', seconds: Math.max(1, Math.round(Math.min(seconds, MAX_SEC))) };
+            break;
+        } catch (e) { notes.push(String(e?.message || e).slice(0, 120)); }
+        finally { fs.rmSync(input, { force: true }); }
+    }
+
+    if (!found) {
+        console.error('[بحث_صوتي]', notes.join(' | '));
+        return c.reply(`❌ لا يتوفر ملصق صوتي لـ «${name}».`);
+    }
+    await sendSoundSticker(c, found, c.msg);
 }
