@@ -1071,7 +1071,7 @@ async function collectAnim(items, convert) {
 }
 
 // Sticker.ly: بحث بالكلمات. لا تُخلط ملصقات من حزم مختلفة
-async function animPackFromStickerly(keyword) {
+async function animPackFromStickerly(keyword, mustMatch) {
     const res = await http('https://api.sticker.ly/v4/stickerPack/smartSearch', {
         method: 'POST', timeout: 25000,
         headers: { 'User-Agent': STICKERLY_UA, 'Content-Type': 'application/json' },
@@ -1079,7 +1079,8 @@ async function animPackFromStickerly(keyword) {
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const packs = ((await res.json())?.result?.stickerPacks || [])
-        .filter((p) => p?.isAnimated && p.resourceUrlPrefix && Array.isArray(p.resourceFiles) && p.resourceFiles.length >= PACK_MIN);
+        .filter((p) => p?.isAnimated && p.resourceUrlPrefix && Array.isArray(p.resourceFiles) && p.resourceFiles.length >= PACK_MIN
+            && (!mustMatch || `${p.name || ''} ${p.authorName || ''} ${(p.tags || []).join(' ')}`.toLowerCase().includes(mustMatch)));
     // الحزم التي فيها 30 أولاً مع بقاء ترتيب الصلة بالبحث
     packs.sort((a, b) => Math.min(b.resourceFiles.length, CHAR_PACK_SIZE) - Math.min(a.resourceFiles.length, CHAR_PACK_SIZE));
     let best = null;
@@ -1110,6 +1111,19 @@ async function animPackFromTelegram(setName) {
     return { title: set?.title || setName, author: 'Telegram', stickers };
 }
 
+// GIPHY: مصدر احتياطي (يتطلب GIPHY_API_KEY المجاني من developers.giphy.com)
+async function animPackFromGiphy(keyword) {
+    const key = process.env.GIPHY_API_KEY;
+    if (!key) return null;
+    const j = await httpJson(`https://api.giphy.com/v1/stickers/search?api_key=${encodeURIComponent(key)}&q=${encodeURIComponent(keyword.slice(0, 50))}&limit=50&rating=g`, { timeout: 25000 });
+    const urls = (j?.data || []).map((g) => g?.images?.original?.webp || g?.images?.fixed_width?.webp).filter(Boolean);
+    const stickers = await collectAnim(urls, async (u) => {
+        const { buf } = await httpBuffer(u, 8 * 1024 * 1024, { timeout: 30000 });
+        return await toAnimSticker(buf);
+    });
+    return { title: keyword, author: 'GIPHY', stickers };
+}
+
 async function cmdAnimPack(c) {
     const query = c.args.replace(/\s+/g, ' ').trim().slice(0, 80);
     if (!query) return c.reply('📌 مثال: `.حزمة_متحركة انمي`');
@@ -1126,7 +1140,19 @@ async function cmdAnimPack(c) {
             if (/[\u0600-\u06FF]/.test(keyword)) {
                 try { keyword = (await gtranslate(keyword, 'en')).text.trim() || keyword; } catch (e) { /* نبحث بالاسم الأصلي */ }
             }
-            pack = await animPackFromStickerly(keyword);
+            // نجرب الاسم المترجم ثم الأصلي ثم كل كلمة منه (بشرط أن تطابق اسم الحزمة)
+            const words = keyword.toLowerCase().split(/\s+/).filter((w) => w.length >= 4).sort((a, b) => b.length - a.length);
+            const tries = [[keyword], [query], ...(words.length > 1 ? words.map((w) => [w, w]) : [])];
+            for (const [kw, must] of tries) {
+                try {
+                    const r = await animPackFromStickerly(kw, must);
+                    if (r && r.stickers.length > (pack?.stickers.length || 0)) pack = r;
+                } catch (e) { logErr('حزمة-متحركة-stickerly', e); }
+                if (pack && pack.stickers.length >= PACK_MIN) break;
+            }
+            if (!pack || pack.stickers.length < PACK_MIN) {
+                try { pack = await animPackFromGiphy(keyword); } catch (e) { logErr('حزمة-متحركة-giphy', e); }
+            }
         }
         if (!pack || pack.stickers.length < PACK_MIN) return await c.reply('❌ لم أجد حزمة متحركة صالحة.');
         if (pack.stickers.length < CHAR_PACK_SIZE) await c.reply(`⚠️ أفضل حزمة متاحة فيها ${pack.stickers.length} ملصقاً متحركاً صالحاً فقط (أقل من 30)، وسأرسلها دون إكمالها من حزم أخرى.`);
