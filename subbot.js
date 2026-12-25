@@ -21,6 +21,15 @@ const LIST_FILE = './subbots.json';
 const PAIR_TIMEOUT_MS = 3 * 60 * 1000; // مهلة إدخال الكود: 3 دقائق
 
 let startBotFn = null;
+// .ايقاف_التنصيب : يمنع أي تنصيب جديد (واتساب وموقع) حتى .تفعيل_التنصيب
+const INSTALL_STOP_FILE = './install_stopped.json';
+const INSTALL_STOP_MSG = 'التنصيب متوقف حالياً.';
+let installStopped = fs.existsSync(INSTALL_STOP_FILE);
+export function isInstallStopped() { return installStopped; }
+export function setInstallStopped(v) {
+    installStopped = v;
+    try { v ? fs.writeFileSync(INSTALL_STOP_FILE, '{}') : fs.rmSync(INSTALL_STOP_FILE, { force: true }); } catch (e) {}
+}
 let isStoppedFn = () => false;
 const subs = new Map(); // الرقم -> بيانات البوت الفرعي
 
@@ -548,6 +557,7 @@ export async function handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBas
     }
 
     // ----- تنصيب -----
+    if (installStopped) { await reply(`⚠️ ${INSTALL_STOP_MSG}`); return true; }
     const choice = cmd.split(' ').slice(1).join(' ').trim();
     if (!choice) {
         const text = '📲 *اختر طريقة التنصيب:*';
@@ -610,6 +620,7 @@ export function webStats() {
 // يبدأ تنصيباً جديداً. onState يستقبل: connected أو failed
 export function webInstall(number, onState) {
     return new Promise((resolve, reject) => {
+        if (installStopped) return reject(new Error(INSTALL_STOP_MSG));
         if (!startBotFn) return reject(new Error('البوت ما زال يبدأ، حاول بعد قليل.'));
         if (subs.has(number) || readList().includes(number)) return reject(new Error('هذا الرقم منصّب أو لديه محاولة ربط جارية.'));
         if (webStats().free < 1) return reject(new Error('اكتملت جميع الأماكن، حاول لاحقاً.'));
