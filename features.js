@@ -1170,6 +1170,54 @@ async function animPackFromGifs(keyword) {
     return { title: keyword, author: AUTHOR, stickers };
 }
 
+// أسماء شائعة تخطئ الترجمة الآلية فيها
+const ANIM_NAMES = {
+    'ايرين': 'eren yeager', 'غوجو': 'gojo satoru', 'غوجو ساتورو': 'gojo satoru', 'سون غوكو': 'goku', 'غوكو': 'goku',
+    'ايتادوري': 'yuji itadori', 'ايتادوري يوجي': 'yuji itadori', 'يوجي ايتادوري': 'yuji itadori',
+    'ليفاي': 'levi ackerman', 'ميكاسا': 'mikasa ackerman', 'لوفي': 'luffy', 'زورو': 'roronoa zoro',
+    'ناروتو': 'naruto', 'ساسكي': 'sasuke', 'ايتاتشي': 'itachi uchiha', 'تانجيرو': 'tanjiro', 'سوكونا': 'sukuna'
+};
+
+// GIPHY من صفحاته العامة (بدون مفتاح): قسم الملصقات ثم قسم الـGIF
+async function giphyWebUrls(keyword) {
+    const words = keyword.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/[\s-]+/).filter(Boolean);
+    if (!words.length) return [];
+    // الاسم كما هو، ثم معكوساً (الاسم الياباني يُكتب بالترتيبين)
+    const slugs = [...new Set([words.join('-'), [...words].reverse().join('-')])];
+    const urls = new Map();   // معرّف الصورة -> الرابط
+    for (const slug of slugs) {
+        for (const page of [`${slug}-stickers`, slug]) {
+            try {
+                const res = await http(`https://giphy.com/explore/${page}`, { timeout: 25000, headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                for (const m of (await res.text()).matchAll(/https:\/\/media\d*\.giphy\.com\/media\/(?:v1\.[\w-]+\/)?(\w+)\/(?:giphy|200w?)\.gif/g)) {
+                    if (!urls.has(m[1])) urls.set(m[1], m[0].replace(/\/200w?\.gif$/, '/giphy.gif'));
+                }
+            } catch (e) { logErr('حزمة-متحركة-giphy-web', e); }
+        }
+        if (urls.size >= CHAR_PACK_SIZE * 2) break;
+    }
+    return [...urls.values()];
+}
+async function animPackFromGiphyWeb(keyword) {
+    const urls = await giphyWebUrls(keyword);
+    const stickers = await collectAnim(urls, async (u) => {
+        const { buf } = await httpBuffer(u, 8 * 1024 * 1024, { timeout: 30000 });
+        return await toAnimSticker(buf);
+    });
+    console.error(`[حزمة_متحركة] GIPHY: ${urls.length} رابط، ${stickers.length} ملصق صالح`);
+    return { title: keyword, author: AUTHOR, stickers };
+}
+
+// يضيف ملصقات مصدر جديد إلى الحزمة دون تكرار حتى 30
+function mergeAnimPacks(pack, more) {
+    if (!more?.stickers?.length) return pack;
+    if (!pack?.stickers?.length) return more;
+    const seen = new Set(pack.stickers.map((b) => sha256(b).toString('base64')));
+    const extra = more.stickers.filter((b) => !seen.has(sha256(b).toString('base64')));
+    return { ...pack, stickers: [...pack.stickers, ...extra].slice(0, CHAR_PACK_SIZE) };
+}
+
 async function cmdAnimPack(c) {
     const query = c.args.replace(/\s+/g, ' ').trim().slice(0, 80);
     if (!query) return c.reply('📌 مثال: `.حزمة_متحركة انمي`');
@@ -1182,7 +1230,8 @@ async function cmdAnimPack(c) {
         let pack = null;
         if (tg) pack = await animPackFromTelegram(tg[1]);
         else {
-            let keyword = ANIM_CATEGORIES[norm(query)] || query;
+            const named = Object.entries(ANIM_NAMES).find(([k]) => norm(k) === norm(query))?.[1];
+            let keyword = ANIM_CATEGORIES[norm(query)] || named || query;
             if (/[\u0600-\u06FF]/.test(keyword)) {
                 try { keyword = (await gtranslate(keyword, 'en')).text.trim() || keyword; } catch (e) { /* نبحث بالاسم الأصلي */ }
             }
@@ -1196,13 +1245,14 @@ async function cmdAnimPack(c) {
                 } catch (e) { logErr('حزمة-متحركة-stickerly', e); }
                 if (pack && pack.stickers.length >= PACK_MIN) break;
             }
-            if (!pack || pack.stickers.length < PACK_MIN) {
-                try { pack = await animPackFromGiphy(keyword); } catch (e) { logErr('حزمة-متحركة-giphy', e); }
+            // نكمل من المصادر التالية حتى تصل الحزمة إلى 30
+            for (const source of [animPackFromGiphyWeb, animPackFromGiphy, animPackFromGifs]) {
+                if ((pack?.stickers.length || 0) >= CHAR_PACK_SIZE) break;
+                try { pack = mergeAnimPacks(pack, await source(keyword)); } catch (e) { logErr('حزمة-متحركة-مصدر', e); }
             }
-            if (!pack || pack.stickers.length < PACK_MIN) pack = await animPackFromGifs(keyword);
         }
         if (!pack || pack.stickers.length < PACK_MIN) return await c.reply('❌ لم أجد حزمة متحركة صالحة.');
-        if (pack.stickers.length < CHAR_PACK_SIZE) await c.reply(`⚠️ أفضل حزمة متاحة فيها ${pack.stickers.length} ملصقاً متحركاً صالحاً فقط (أقل من 30)، وسأرسلها دون إكمالها من حزم أخرى.`);
+        if (pack.stickers.length < CHAR_PACK_SIZE) await c.reply(`⚠️ أفضل حزمة متاحة فيها ${pack.stickers.length} ملصقاً متحركاً صالحاً فقط (أقل من 30).`);
         if (!(await sendNativePack(c, { title: pack.title.slice(0, 60), author: pack.author.slice(0, 60), stickers: pack.stickers, animated: true }))) {
             await c.reply('❌ تعذر إرسال الحزمة، حاول مرة أخرى.');
         }
