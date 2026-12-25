@@ -1124,6 +1124,28 @@ async function animPackFromGiphy(keyword) {
     return { title: keyword, author: 'GIPHY', stickers };
 }
 
+// مصدر أخير بدون مفتاح: صور GIF من Bing و Pinterest تُحوَّل إلى ملصقات متحركة
+async function animPackFromGifs(keyword) {
+    const urls = [];
+    const add = (u) => { if (/\.gif(\?|$)/i.test(u) && !urls.includes(u)) urls.push(u); };
+    try {
+        const res = await http(`https://www.bing.com/images/async?q=${encodeURIComponent(keyword + ' gif')}&first=0&count=80&mmasync=1&adlt=strict&qft=${encodeURIComponent('+filterui:photo-animatedgif')}`, { timeout: 25000, headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        for (const m of (await res.text()).matchAll(/murl&quot;:&quot;(https?:.+?)&quot;/g)) add(m[1].replace(/&amp;/g, '&'));
+    } catch (e) { logErr('حزمة-متحركة-bing', e); }
+    try { (await pinterestUrls(`${keyword} gif`)).forEach(add); } catch (e) { logErr('حزمة-متحركة-pinterest', e); }
+    let failed;
+    const stickers = await collectAnim(urls.slice(0, 80), async (u) => {
+        try {
+            const { buf } = await httpBuffer(u, 8 * 1024 * 1024, { timeout: 20000 });
+            return await toAnimSticker(buf);
+        } catch (e) { failed = e; return null; }
+    });
+    console.error(`[حزمة_متحركة] GIF: ${urls.length} رابط، ${stickers.length} ملصق صالح`);
+    if (failed) logErr('حزمة-متحركة-gif', failed);
+    return { title: keyword, author: AUTHOR, stickers };
+}
+
 async function cmdAnimPack(c) {
     const query = c.args.replace(/\s+/g, ' ').trim().slice(0, 80);
     if (!query) return c.reply('📌 مثال: `.حزمة_متحركة انمي`');
@@ -1153,6 +1175,7 @@ async function cmdAnimPack(c) {
             if (!pack || pack.stickers.length < PACK_MIN) {
                 try { pack = await animPackFromGiphy(keyword); } catch (e) { logErr('حزمة-متحركة-giphy', e); }
             }
+            if (!pack || pack.stickers.length < PACK_MIN) pack = await animPackFromGifs(keyword);
         }
         if (!pack || pack.stickers.length < PACK_MIN) return await c.reply('❌ لم أجد حزمة متحركة صالحة.');
         if (pack.stickers.length < CHAR_PACK_SIZE) await c.reply(`⚠️ أفضل حزمة متاحة فيها ${pack.stickers.length} ملصقاً متحركاً صالحاً فقط (أقل من 30)، وسأرسلها دون إكمالها من حزم أخرى.`);
