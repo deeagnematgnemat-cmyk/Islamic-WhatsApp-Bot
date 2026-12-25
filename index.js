@@ -15,10 +15,10 @@ import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collec
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand } from './tools.js';
 import { handleIslamicCommand, normalizeIslamicCmd, islamicCommandNames, setupIslamicReminders } from './islamic.js';
 import { buildTopImage } from './topimage.js';
-import { handleAnimeCommand, handleAnimeAnswer, handleAnimePrivate, animeCommandNames, withdrawAnime } from './anime.js';
+import { handleAnimeCommand, handleAnimeAnswer, handleAnimePrivate, animeCommandNames, withdrawAnime, isAnimeBusy } from './anime.js';
 import { jokesExtra, whatIfExtra, quotesExtra, lookAlikes } from './funData.js';
 import { ghazalsExtra } from './ghazalData.js';
-import { extrasCommandNames, checkSpam, findBannedWord, handleExtrasCommand, handleExtrasAnswer } from './extras.js';
+import { extrasCommandNames, checkSpam, findBannedWord, handleExtrasCommand, handleExtrasAnswer, isExtrasBusy, withdrawExtras } from './extras.js';
 
 const PORT = process.env.PORT || 8080;
 const server = http.createServer((req, res) => {
@@ -381,7 +381,23 @@ async function sendBotMessage(sock, jid, content, options = {}) {
 let userPoints = {};
 let userWarnings = {};
 let bankAccounts = {};
-let activeGames = {}; 
+let activeGames = {};
+// أي فعالية أو لعبة شغالة في المجموعة (من أي قسم)
+const isEventRunning = (from) => !!activeGames[from] || isAnimeBusy(from) || isExtrasBusy(from)
+    || gfBoss[from]?.endsAt > Date.now() || gfAuctions[from]?.endsAt > Date.now();
+// أوامر بدء الفعاليات والألعاب
+const EVENT_START_CMDS = new Set(['اكمل', 'رتب', 'عكس', 'تفكيك', 'كتابه', 'كتابة', 'حزورة', 'لغز', 'خيروك', 'لوخيروك', 'زواج',
+    'مافيا', 'برا', 'برا_السالفة', 'برا_السالفه', 'مسابقة', 'مسابقه', 'خمن_ايموجي', 'خمن_الايموجي', 'قنبلة', 'قنبله',
+    'سلوت', 'قلب', 'قلب_عملة', 'قلب_عمله', 'نرد', 'عجلة', 'عجله', 'حجر', 'ورقة', 'ورقه', 'مقص', 'اكس_او', 'xo',
+    'خمن_الشخصية', 'خمن_الشخصيه', 'معرفة_الشخصية', 'معرفه_الشخصيه', 'احزر', 'عين', 'صدق_او_كذب', 'حروف', 'حساب_سريع', 'تايتن', 'مزاد']);
+function isEventStart(cmd, cmdBase, from) {
+    if (!EVENT_START_CMDS.has(cmdBase)) return false;
+    const args = cmd.slice(cmdBase.length).trim();
+    if (cmdBase === 'عين') return !args || args === 'next';                       // «.عين اسم» بحث صور وليس لعبة
+    if (cmdBase === 'تايتن') return !(gfBoss[from]?.endsAt > Date.now());          // عرض حالة التايتن الحالي مسموح
+    if (cmdBase === 'مزاد') return !!args && args !== 'الغاء';                     // عرض المزاد أو إلغاؤه مسموح
+    return true;
+} 
 let dailyRewards = {};
 let mutedUsers = {};
 let userMessagesCount = {};
@@ -1096,6 +1112,7 @@ async function handleGroupFunCommand({ sock, msg, from, sender, cmd, trimmedBody
             if ((gfBossCd[from] || 0) > now) return reply(`⏳ انتظر ${Math.ceil((gfBossCd[from] - now) / 60000)} دقيقة قبل استدعاء تايتن جديد.`), true;
             let members = 30;
             try { members = (await sock.groupMetadata(from)).participants.length; } catch (e) {}
+            if (isEventRunning(from)) return true;
             const maxHp = Math.max(1500, Math.min(20000, members * 80));
             const types = [['التايتن المدرّع', '🛡️'], ['التايتن الأنثى', '👸'], ['التايتن العملاق', '🗿'], ['تايتن الحرب', '🔨'], ['التايتن الأسطوري', '🐉'], ['التايتن الكولوسال', '🔥']];
             const [name, emoji] = types[Math.floor(Math.random() * types.length)];
@@ -1949,8 +1966,18 @@ if (trimmedBody === '.انسحب' || lowerBody === 'انسحاب') {
         clearTimeout(activeGames[from].timer);    
         delete activeGames[from];    
         return sendBotMessage(sock, from, { text: `🚪 *تم إلغاء الفعالية بنجاح!*`, mentions: [sender] });    
-    } else if (isGroup && withdrawAnime(from)) {    
-        return sendBotMessage(sock, from, { text: `🚪 *تم إلغاء الفعالية بنجاح!*`, mentions: [sender] });    
+    } else if (isGroup && (withdrawAnime(from) || withdrawExtras(from))) {
+        return sendBotMessage(sock, from, { text: `🚪 *تم إلغاء الفعالية بنجاح!*`, mentions: [sender] });
+    } else if (gfBoss[from]?.endsAt > Date.now()) {
+        delete gfBoss[from];
+        return sendBotMessage(sock, from, { text: `🚪 *تم إلغاء الفعالية بنجاح!*`, mentions: [sender] });
+    } else if (gfAuctions[from]?.endsAt > Date.now()) {
+        // إلغاء المزاد يبقى للمشرفين والمطور فقط مع إعادة النقاط
+        if (!isSenderAdmin && !isSenderDev) return sendBotMessage(sock, from, { text: '❌ هذا الأمر مخصص للمشرفين والمطور فقط لا غير!' });
+        const top = gfAuctions[from].top;
+        if (top) { getBankAccount(top.jid); userPoints[top.jid] += top.amount; }
+        delete gfAuctions[from];
+        return sendBotMessage(sock, from, { text: `🚪 *تم إلغاء الفعالية بنجاح!*`, mentions: [sender] });
     } else {    
         return sendBotMessage(sock, from, { text: `📌 لا توجد فعالية قيد التشغيل حالياً لإلغائها.` });    
     }    
@@ -2033,6 +2060,8 @@ if (activeGames[from] && !trimmedBody.startsWith('.')) {
             return;
         } else {
             userPoints[sender] += 1;
+            const pending = { type: gameTypeToRestart, isCompleted: true };   // تبقى الفعالية محجوزة حتى الجولة التالية
+            activeGames[from] = pending;
             const roundWinnerMsg = `*『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』*
 
 *❐═━━━═╊⊰🍷⊱╉═━━━═❐*
@@ -2058,7 +2087,7 @@ if (activeGames[from] && !trimmedBody.startsWith('.')) {
             await sendBotMessage(sock, from, { text: roundWinnerMsg, mentions: [sender] });
 
             setTimeout(() => {
-                if (!activeGames[from]) {
+                if (activeGames[from] === pending) {
                     startNextRound(sock, from, gameTypeToRestart, existingScores);
                 }
             }, 1500);
@@ -2124,8 +2153,12 @@ if (cmdBase === 'خفي') {
 if (await handleIslamicCommand({ sock, from, sender, cmd, cmdBase, isSenderAdmin, isSenderDev, sendBotMessage })) return;
 if (await handleFeatureCommand({ sock, msg, from, sender, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, getUserProfilePic })) return;
 if (await handleToolsCommand({ sock, msg, from, sender, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, getUserProfilePic })) return;
-if (await handleExtrasCommand({ sock, msg, from, sender, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, bank: animeBank, sendBotMessage, getGroupSetting, hasActiveGame: () => !!activeGames[from], getData: () => ({ userMessagesCount, userNames, userPoints, bankAccounts, userWarnings }), subBotCount: () => { try { return (getSubBotSocks() || []).length; } catch (e) { return 0; } } })) return;
-if (await handleAnimeCommand({ sock, msg, from, sender, isGroup, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, bank: animeBank, getTarget: getTargetUser, hasActiveGame: () => !!activeGames[from] })) return;
+// يمنع تشغيل أي فعالية أو لعبة أثناء وجود فعالية شغالة
+if (isEventRunning(from) && isEventStart(cmd, cmdBase, from)) {
+    return sendBotMessage(sock, from, { text: `⚠️ توجد فعالية قيد التشغيل حالياً في هذه المجموعة! قم بالإجابة عليها أو اكتب \`.انسحب\` أولاً.` });
+}
+if (await handleExtrasCommand({ sock, msg, from, sender, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, bank: animeBank, sendBotMessage, getGroupSetting, hasActiveGame: () => isEventRunning(from), getData: () => ({ userMessagesCount, userNames, userPoints, bankAccounts, userWarnings }), subBotCount: () => { try { return (getSubBotSocks() || []).length; } catch (e) { return 0; } } })) return;
+if (await handleAnimeCommand({ sock, msg, from, sender, isGroup, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, bank: animeBank, getTarget: getTargetUser, hasActiveGame: () => isEventRunning(from) })) return;
 
 const quotedMsg = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;    
 
@@ -2474,12 +2507,6 @@ if (cmdBase === 'سماح_جهات' || cmdBase === 'سماح جهات') {
     return sendBotMessage(sock, from, { text, mentions: [sender] });    
 }    
 
-if (activeGames[from]) {    
-    if (['اكمل', 'رتب', 'عكس', 'تفكيك', 'كتابه', 'كتابة', 'حزورة', 'لغز', 'خيروك', 'زواج'].includes(cmdBase)) {    
-        return sendBotMessage(sock, from, { text: `⚠️ توجد فعالية قيد التشغيل حالياً في هذه المجموعة! قم بالإجابة عليها أو اكتب \`.انسحب\` أولاً.` });    
-    }    
-}    
-
 async function startFirstRound(sock, from, gameType) {
     if (activeGames[from]) {
         clearTimeout(activeGames[from].timer);
@@ -2520,10 +2547,13 @@ async function startFirstRound(sock, from, gameType) {
 
 *『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』*`;
 
+    const pending = { type: gameType, isCompleted: true };   // تحجز الفعالية فوراً
+    activeGames[from] = pending;
     await sendBotMessage(sock, from, { text: startMsg });
+    if (activeGames[from] !== pending) return;
 
-    setTimeout(() => {
-        startNextRound(sock, from, gameType, {});
+    pending.timer = setTimeout(() => {
+        if (activeGames[from] === pending) startNextRound(sock, from, gameType, {});
     }, 1500);
 }
 
@@ -2564,15 +2594,16 @@ async function startNextRound(sock, from, gameType, existingScores = {}) {
 
 *❐═━━━═╊⊰🍷⊱╉═━━━═❐*`;
 
-    const sent = await sendBotMessage(sock, from, { text: challengeMsg });
-    activeGames[from] = { 
+    const game = { 
         type: gameType, 
         answer: word, 
         timer: timer, 
         isCompleted: false, 
-        msgId: sent.key.id,
         scores: existingScores
     };
+    activeGames[from] = game;
+    const sent = await sendBotMessage(sock, from, { text: challengeMsg });
+    game.msgId = sent.key.id;
 }
 
 if (cmd === 'صورة_الزواج') {
@@ -2725,8 +2756,9 @@ if (cmdBase === 'حزورة' || cmdBase === 'لغز') {
             await sendBotMessage(sock, from, { text: `⏰ *انتهى الوقت المحدد!*\n💡 *الجواب الصحيح:* \`${item.a}\`` });
         }
     }, 30000);
+    const game = activeGames[from] = { type: 'riddles', answer: item.a, timer: timer, isCompleted: false };
     return sendBotMessage(sock, from, { text: `🧩 *لغز وحزورة:*\n\n${item.q}` }).then(sent => {
-        activeGames[from] = { type: 'riddles', answer: item.a, timer: timer, isCompleted: false, msgId: sent.key.id };
+        game.msgId = sent.key.id;
     });
 }    
 
