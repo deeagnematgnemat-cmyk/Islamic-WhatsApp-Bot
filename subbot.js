@@ -1,9 +1,15 @@
 // ============ نظام التنصيب (بوتات فرعية) - الحد الأقصى 10 ============
 import fs from 'fs';
 import path from 'path';
-import { sendSectionWithButtons } from './menu.js';
+import { sendSectionWithButtons, sendImageWithButtons } from './menu.js';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import pino from 'pino';
+
+// رابط موقع التنصيب: يُقرأ تلقائياً في Railway وRender، أو اكتبه هنا بين العلامتين
+const SITE_URL = ''
+    || process.env.SITE_URL
+    || process.env.RENDER_EXTERNAL_URL
+    || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
 
 const MAX_FILE = './subbots_max.json';
 let MAX_SUBBOTS = 10;
@@ -494,6 +500,24 @@ export async function handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBas
     }
 
     // ----- تنصيب -----
+    const choice = cmd.split(' ').slice(1).join(' ').trim();
+    if (!choice) {
+        const text = '📲 *اختر طريقة التنصيب:*';
+        try {
+            await sendImageWithButtons(sock, from, {
+                image: 'https://i.ibb.co/3Y7vn8zZ/1001256689-1.png', text,
+                buttons: [{ text: 'عن طريق الواتساب', id: '.تنصيب واتساب' }, { text: 'عن طريق الموقع', id: '.تنصيب موقع' }]
+            });
+        } catch (e) {
+            await reply(`${text}\n\n> \`.تنصيب واتساب\`\n> \`.تنصيب موقع\``);
+        }
+        return true;
+    }
+    if (choice === 'موقع') {
+        await reply(SITE_URL ? `🌐 *التنصيب عن طريق الموقع:*\n${SITE_URL}` : '⚠️ رابط الموقع غير مضبوط بعد، استخدم `.تنصيب واتساب`.');
+        return true;
+    }
+
     if (!/^\d{8,15}$/.test(number)) {
         await reply('⚠️ اكتب الأمر مع رقمك وبرمز الدولة، مثال:\n`.تنصيب 962791234567`');
         return true;
@@ -526,4 +550,23 @@ export async function handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBas
         onTimeout: () => sock.sendMessage(from, { text: '⌛ انتهت مهلة الربط. أرسل `.تنصيب` للمحاولة من جديد.' }, { quoted: msg }).catch(() => {})
     });
     return true;
+}
+
+// ----- التنصيب من الموقع (website.js) -----
+export function webStats() {
+    const installed = [...subs.values()].filter(e => e.connected).length;
+    const used = new Set([...subs.keys(), ...readList()]).size;
+    return { max: MAX_SUBBOTS, installed, free: Math.max(0, MAX_SUBBOTS - used) };
+}
+
+// يبدأ تنصيباً جديداً. onState يستقبل: connected أو failed
+export function webInstall(number, onState) {
+    return new Promise((resolve, reject) => {
+        if (!startBotFn) return reject(new Error('البوت ما زال يبدأ، حاول بعد قليل.'));
+        if (subs.has(number) || readList().includes(number)) return reject(new Error('هذا الرقم منصّب أو لديه محاولة ربط جارية.'));
+        if (webStats().free < 1) return reject(new Error('اكتملت جميع الأماكن، حاول لاحقاً.'));
+        fs.rmSync(path.join(SESSIONS_DIR, number), { recursive: true, force: true }); // بقايا محاولة لم تكتمل
+        const fail = () => { onState('failed'); reject(new Error('تعذر الحصول على الكود. تأكد من الرقم وحاول مجدداً.')); };
+        launch(number, { onCode: resolve, onConnected: () => onState('connected'), onFail: fail, onTimeout: fail });
+    });
 }
