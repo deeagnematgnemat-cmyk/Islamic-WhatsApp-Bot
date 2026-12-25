@@ -221,6 +221,14 @@ async function endGame(ctx, from, why) {
     } catch (e) { console.error('[extras] خطأ إنهاء اللعبة:', e?.message || e); }
 }
 
+export const isExtrasBusy = (from) => games.has(from);
+export function withdrawExtras(from) {
+    const g = games.get(from);
+    if (!g) return false;
+    g.done = true; clearTimeout(g.timer); games.delete(from);
+    return true;
+}
+
 async function startGame(ctx, type) {
     const { from } = ctx;
     if (games.has(from) || (ctx.hasActiveGame && ctx.hasActiveGame())) {
