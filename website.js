@@ -12,26 +12,25 @@ const PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Eren Bot | تنصيب</title>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}:root{color-scheme:dark}body{margin:0;background:#06020f;color:#f1e6ff;font-family:Tajawal,sans-serif;text-align:center}
+*{box-sizing:border-box}:root{color-scheme:dark}body{margin:0;background:#080102;color:#ffecec;font-family:Tajawal,sans-serif;text-align:center}
 main{max-width:500px;margin:auto}#art{position:relative;container-type:inline-size}#art>img{display:block;width:100%}
 #art>.o,#art>button{position:absolute;margin:0;border:0;padding:0;font:inherit;color:inherit}
 .o{display:flex;flex-direction:column;justify-content:center;align-items:center}
-.hi{background:#04010d;font-size:3.1cqw;line-height:1.6}.n{font-size:6.4cqw;font-weight:700;background:#11051e}
-select.o{background:#0b0316;font-size:3.5cqw!important;direction:rtl}input.o{background:#0d0517;font-size:3.8cqw!important;text-align:left;outline-color:#a34dff}
-#go{background:transparent;cursor:pointer;border-radius:4cqw!important}#go:disabled{background:#0009}button:focus-visible{outline:2px solid #c78bff}
+.hi{background:#04010d;font-size:3.1cqw;line-height:1.6}.n{font-size:6.4cqw;font-weight:700;background:transparent;color:#ff4d55!important}
+select option{background:#160305}select.o{appearance:none;background:transparent;font-size:3.5cqw!important;direction:rtl}input.o{background:transparent;border:0;font-size:3.8cqw!important;text-align:left;outline-color:#ff2a3a}
+#go{background:transparent;cursor:pointer;border-radius:4cqw!important}#go:disabled{background:#0009}button:focus-visible{outline:2px solid #ff6a72}
 section{padding:0 18px 30px;line-height:1.9}#code{direction:ltr;display:flex;gap:5px;justify-content:center}
-#code span{width:36px;line-height:46px;border-radius:8px;border:2px solid #a34dff;background:#1a0833;font-size:20px;font-weight:700}
-#copy{font:inherit;color:#fff;background:#5b1fa6;border:1px solid #c78bff;border-radius:10px;padding:10px 30px;margin-top:14px}
+#code span{width:36px;line-height:46px;border-radius:8px;border:2px solid #ff2a3a;background:#24050a;font-size:20px;font-weight:700}
+#copy{font:inherit;color:#fff;background:#9c0f1c;border:1px solid #ff6a72;border-radius:10px;padding:10px 30px;margin-top:14px}
 ol{text-align:right}[hidden]{display:none!important}
 </style></head><body><main><div id="art">
-<img src="/bg.webp" alt="Eren Bot: بوابتك إلى عالم من الخدمات. يمكنك إنهاء الربط من الأجهزة المرتبطة، ولا تشارك رمز التفعيل.">
-<div class="o hi" style="left:23.18%;top:9.54%;width:53.75%;height:5.34%"><b>أهلاً بك في Eren Bot</b><span>نصّب البوت على رقمك بخطوات بسيطة</span></div>
-<b class="o n" id="free" style="left:14.99%;top:41.86%;width:10.99%;height:3.69%">-</b>
-<b class="o n" id="installed" style="left:44.96%;top:41.86%;width:9.99%;height:3.69%">-</b>
-<b class="o n" id="max" style="left:74.13%;top:41.86%;width:11.59%;height:3.69%">-</b>
-<select class="o" id="cc" aria-label="الدولة" style="left:16.98%;top:53.56%;width:73.43%;height:3.82%"></select>
-<input class="o" id="num" type="tel" inputmode="numeric" dir="ltr" placeholder="7XXXXXXXX" aria-label="رقمك بدون رمز الدولة" style="left:11.49%;top:62.15%;width:73.43%;height:4.01%">
-<button id="go" aria-label="احصل على رمز التفعيل" style="left:14.99%;top:85.75%;width:70.43%;height:6.17%"></button>
+<img src="/bg.webp?v=2" alt="Eren Bot: بوابتك إلى عالم من الخدمات. يمكنك إنهاء الربط من الأجهزة المرتبطة، ولا تشارك رمز التفعيل.">
+<b class="o n" id="free" style="left:20.02%;top:43.10%;width:8.30%;height:3.52%">-</b>
+<b class="o n" id="installed" style="left:46.39%;top:43.10%;width:7.81%;height:3.52%">-</b>
+<b class="o n" id="max" style="left:72.27%;top:43.10%;width:8.79%;height:3.52%">-</b>
+<select class="o" id="cc" aria-label="الدولة" style="left:22.66%;top:53.65%;width:62.79%;height:3.26%"></select>
+<input class="o" id="num" type="tel" inputmode="numeric" dir="ltr" placeholder="7XXXXXXXX" aria-label="رقمك بدون رمز الدولة" style="left:16.11%;top:61.00%;width:62.01%;height:3.26%">
+<button id="go" aria-label="احصل على رمز التفعيل" style="left:20.51%;top:83.85%;width:59.08%;height:4.43%"></button>
 </div><section>
 <p id="full" dir="ltr"></p><p id="msg" role="status"></p><div id="code"></div><button id="copy" hidden>نسخ الرمز</button>
 <ol id="steps" hidden><li>افتح واتساب ثم «الأجهزة المرتبطة»</li><li>اضغط «ربط جهاز»</li><li>اختر «الربط برقم الهاتف»</li><li>أدخل الرمز خلال 3 دقائق</li></ol>
