@@ -6,6 +6,7 @@ import path from 'path';
 import crypto from 'crypto';
 import pino from 'pino';
 import { execFile, spawn } from 'child_process';
+import zlib from 'zlib';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { Sticker, StickerTypes } from 'wa-sticker-formatter';
@@ -36,7 +37,7 @@ const norm = (s) => s.replace(/[أإآا]/g, 'ا');
 // ---------------------------------------------------------------- الأوامر والاختصارات
 const COMMANDS = {
     // الملصقات
-    'ملصق': ['s', 'ستكر'], 'دائري': ['round'], 'سرقة': ['steal'], 'لصورة': ['toimage', 'img'], 'ايموجي': ['emoji'],
+    'ملصق': ['s', 'ستكر'], 'دائري': ['round'], 'سرقة': ['steal', 'سرقه'], 'لصورة': ['toimage', 'img'], 'ايموجي': ['emoji'],
     'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'حزمة_متحركة': [], 'ملصقات': [], 'ملصق_صوتي': [], 'بحث_صوتي': [],
     // الصور
     'صور': [], 'صورة': ['image'], 'خلفية': ['wallpaper'], 'بنتريست': ['pinterest'], 'بروفايل': ['pfp'], 'انمي': ['anime'],
@@ -361,12 +362,78 @@ async function cmdSticker(c, kind) {
     await c.media({ sticker: await makeSticker(buf, type) });
 }
 
+// يستبدل حقوق ملصق WebP (EXIF) دون إعادة ضغطه، فيبقى المتحرك متحركاً بنفس الجودة
+function setStickerRights(webp, packName, stickerName, packId = crypto.randomUUID()) {
+    const chunk = (name, data) => {
+        const size = Buffer.alloc(4);
+        size.writeUInt32LE(data.length);
+        return Buffer.concat([Buffer.from(name), size, data, Buffer.alloc(data.length % 2)]);
+    };
+    const chunks = [];
+    for (let i = 12; i + 8 <= webp.length;) {
+        const name = webp.toString('ascii', i, i + 4), len = webp.readUInt32LE(i + 4);
+        if (name !== 'EXIF') chunks.push({ name, data: Buffer.from(webp.subarray(i + 8, i + 8 + len)) });
+        i += 8 + len + (len % 2);
+    }
+    if (chunks[0]?.name !== 'VP8X') chunks.unshift({ name: 'VP8X', data: Buffer.from([0x10, 0, 0, 0, 0xFF, 1, 0, 0xFF, 1, 0]) });
+    chunks[0].data[0] |= 0x08;
+    const json = Buffer.from(JSON.stringify({ 'sticker-pack-id': packId, 'sticker-pack-name': packName, 'sticker-pack-publisher': stickerName, emojis: [] }));
+    const head = Buffer.from([0x49, 0x49, 0x2A, 0, 8, 0, 0, 0, 1, 0, 0x41, 0x57, 7, 0, 0, 0, 0, 0, 0x16, 0, 0, 0]);
+    head.writeUInt32LE(json.length, 14);
+    return chunk('RIFF', Buffer.concat([Buffer.from('WEBP'), ...chunks.map((x) => chunk(x.name, x.data)), chunk('EXIF', Buffer.concat([head, json]))]));
+}
+
+// قراءة ملفات ZIP الخاص بالحزمة (مخزّن أو مضغوط)
+function unzipPack(zip) {
+    const files = new Map();
+    let end = zip.length - 22;
+    while (end >= 0 && zip.readUInt32LE(end) !== 0x06054b50) end--;
+    if (end < 0) throw new Error('BAD_ZIP');
+    let p = zip.readUInt32LE(end + 16);
+    for (let i = 0; i < zip.readUInt16LE(end + 10); i++) {
+        const method = zip.readUInt16LE(p + 10), size = zip.readUInt32LE(p + 20), nameLen = zip.readUInt16LE(p + 28), local = zip.readUInt32LE(p + 42);
+        const name = zip.toString('utf8', p + 46, p + 46 + nameLen);
+        const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+        const raw = zip.subarray(start, start + size);
+        files.set(name, method === 8 ? zlib.inflateRawSync(raw, { maxOutputLength: 5 * 1024 * 1024 }) : raw);
+        p += 46 + nameLen + zip.readUInt16LE(p + 30) + zip.readUInt16LE(p + 32);
+    }
+    return files;
+}
+
+// تنزيل حزمة الملصقات من واتساب وفك تشفيرها
+async function downloadPack(node) {
+    const { buf } = await httpBuffer('https://mmg.whatsapp.net' + node.directPath);
+    const keys = Buffer.from(crypto.hkdfSync('sha256', Buffer.from(node.mediaKey), Buffer.alloc(0), Buffer.from('WhatsApp Sticker Pack Keys'), 112));
+    const decipher = crypto.createDecipheriv('aes-256-cbc', keys.subarray(16, 48), keys.subarray(0, 16));
+    return unzipPack(Buffer.concat([decipher.update(buf.subarray(0, -10)), decipher.final()]));
+}
+
 async function cmdSteal(c) {
-    const t = getTarget(c, ['stickerMessage']);
-    if (!t) return c.reply('📌 رد على ملصق بالأمر `.سرقة` أو `.سرقة اسم_الحزمة`');
-    const buf = await download(c, t);
-    const rights = c.args || c.msg.pushName || String(c.sender || '').split('@')[0].split(':')[0];
-    await c.media({ sticker: await makeSticker(buf, StickerTypes.DEFAULT, { pack: rights, author: rights, quality: 80 }) });
+    const t = getTarget(c, ['stickerMessage', 'stickerPackMessage']);
+    if (!t) return c.reply('📌 رد على ملصق أو حزمة بالأمر `.سرقه اسم_الحزمة اسم_الملصق`');
+    // «.سرقه اسم_الحزمة اسم_الملصق» (وتُقبل مسافة بعد النقطة)
+    const typed = c.trimmedBody.replace(/^\.\s*\S+\s*/, '').trim();
+    const [, first = '', rest = ''] = typed.match(/^(\S*)\s*([\s\S]*)$/);
+    const fallback = c.msg.pushName || String(c.sender || '').split('@')[0].split(':')[0];
+    const packName = first || fallback;
+    const stickerName = rest.trim() || packName;
+
+    if (t.kind === 'stickerMessage') {
+        const buf = await download(c, t);
+        return c.media({ sticker: setStickerRights(buf, packName, stickerName) });
+    }
+
+    await c.reply('⏳ جاري تغيير حقوق الحزمة...');
+    const files = await downloadPack(t.node);
+    const packId = crypto.randomUUID();
+    const items = (t.node.stickers || []).filter((s) => !s.isLottie && files.has(s.fileName));
+    const stickers = items.map((s) => setStickerRights(files.get(s.fileName), packName, stickerName, packId));
+    if (!stickers.length) return c.reply('❌ تعذر قراءة ملصقات هذه الحزمة.');
+    const animated = items.some((s) => s.isAnimated);
+    if (!(await sendNativePack(c, { title: packName, author: stickerName, description: `${packName} • ${stickerName}`, stickers, animated }))) {
+        await c.reply('❌ تعذر إرسال الحزمة، حاول مرة أخرى.');
+    }
 }
 
 async function cmdToImage(c) {
@@ -596,7 +663,7 @@ async function packThumb(stickers) {
 }
 
 // يبني رسالة الحزمة: ZIP فيه كل الملصقات + أيقونة الحزمة، مشفّراً ومرفوعاً، ثم بياناته
-async function buildPackMessage(sock, { title, author, stickers, animated = false }) {
+async function buildPackMessage(sock, { title, author, description, stickers, animated = false }) {
     const sharp = await getSharp();
     const packId = crypto.randomUUID();
     const entries = stickers.map((b, i) => ({ buf: b, fileName: `${String(i).padStart(2, '0')}_${sha256(b).toString('base64url')}.webp` }));
@@ -612,7 +679,7 @@ async function buildPackMessage(sock, { title, author, stickers, animated = fals
         stickerPackId: packId,
         name: title,
         publisher: author || AUTHOR,
-        packDescription: `${title} • ${AUTHOR}`,
+        packDescription: description || `${title} • ${AUTHOR}`,
         stickers: entries.map((e) => ({ fileName: e.fileName, isAnimated: !!animated, isLottie: false, emojis: ['🍷'], accessibilityLabel: '', mimetype: 'image/webp' })),
         fileLength: zip.length,
         fileSha256: sha256(zip),
@@ -637,10 +704,10 @@ async function buildPackMessage(sock, { title, author, stickers, animated = fals
 }
 
 // يرسل حزمة واتساب الأصلية (بطاقة «عرض مجموعة الملصقات»)؛ يعيد false إذا لم يمكن ذلك فتُرسل الملصقات واحداً واحداً
-async function sendNativePack(c, { title, author, stickers, animated = false }) {
+async function sendNativePack(c, { title, author, description, stickers, animated = false }) {
     if (!nativePackSupported()) { console.error('[حزمة-أصلية] نسخة Baileys المثبّتة لا تدعم stickerPackMessage، حدّث المكتبة في package.json'); return false; }
     try {
-        const msg = await buildPackMessage(c.sock, { title, author, stickers, animated });
+        const msg = await buildPackMessage(c.sock, { title, author, description, stickers, animated });
         const gen = BaileysNs.generateWAMessageFromContent || BaileysNs.default?.generateWAMessageFromContent;
         let full;
         try { full = gen(c.from, { stickerPackMessage: msg }, { userJid: c.sock.user?.id, quoted: c.msg }); }
@@ -652,7 +719,7 @@ async function sendNativePack(c, { title, author, stickers, animated = false }) 
     try {
         await c.sock.sendMessage(c.from, {
             stickerPack: {
-                name: title, publisher: author || AUTHOR, description: `${title} • ${AUTHOR}`, cover: stickers[0],
+                name: title, publisher: author || AUTHOR, description: description || `${title} • ${AUTHOR}`, cover: stickers[0],
                 stickers: stickers.map((b) => ({ sticker: b, data: b, emojis: ['🍷'], isAnimated: !!animated }))
             }
         }, { quoted: c.msg });
