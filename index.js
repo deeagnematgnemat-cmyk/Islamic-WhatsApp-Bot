@@ -14,6 +14,7 @@ import { initSubBots, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedi
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand } from './tools.js';
+import { handleEffectsCommand, effectCommandNames } from './effects.js';
 import { handleIslamicCommand, normalizeIslamicCmd, islamicCommandNames, setupIslamicReminders } from './islamic.js';
 import { buildTopImage } from './topimage.js';
 import { handleAnimeCommand, handleAnimeAnswer, handleAnimePrivate, animeCommandNames, withdrawAnime, isAnimeBusy } from './anime.js';
@@ -524,6 +525,7 @@ const validCommands = [
 ];
 validCommands.push(...featureCommandNames);
 validCommands.push(...toolsCommandNames);
+validCommands.push('مؤثرات');
 validCommands.push(...islamicCommandNames);
 validCommands.push(...animeCommandNames);
 validCommands.push(...extrasCommandNames);
@@ -537,6 +539,7 @@ validCommands.push('مستواي', 'توب_المستويات', 'تايتن', '�
 function isValidCmd(fullCmd) {
 const base = fullCmd.split(' ')[0];
 if (base === 'قائمة_الاقسام') return true;
+if (effectCommandNames.includes(base)) return true;
 if (/^خفي(\s|$)/.test(fullCmd)) return true;
 if (validCommands.includes(fullCmd)) return true;
 if (validCommands.includes(base)) return true;
@@ -2173,6 +2176,7 @@ if (cmdBase === 'خفي') {
 
 if (await handleIslamicCommand({ sock, from, sender, cmd, cmdBase, isSenderAdmin, isSenderDev, sendBotMessage })) return;
 if (await handleFeatureCommand({ sock, msg, from, sender, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, getUserProfilePic })) return;
+if (await handleEffectsCommand({ sock, msg, from, sender, cmdBase })) return;
 if (await handleToolsCommand({ sock, msg, from, sender, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, getUserProfilePic })) return;
 // يمنع تشغيل أي فعالية أو لعبة أثناء وجود فعالية شغالة
 if (isEventRunning(from) && isEventStart(cmd, cmdBase, from)) {
