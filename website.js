@@ -1,6 +1,6 @@
 // موقع التنصيب: يعمل على نفس سيرفر البوت
 import { randomUUID } from 'crypto';
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync } from 'fs';
 import { webStats, webInstall } from './subbot.js';
 
 const hits = new Map();   // حد المحاولات لكل زائر
@@ -71,7 +71,9 @@ const DEV_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Eren Bot | المطورين</title>
 <style>
 body{margin:0;background:#080102;font-family:Tahoma,sans-serif}main{max-width:500px;margin:auto;position:relative;container-type:inline-size}
-img{display:block;width:100%}a{position:absolute;border-radius:3cqw;-webkit-tap-highlight-color:#ff2a3a55}a:focus-visible{outline:2px solid #ff6a72}
+img{display:block;width:100%}#back{position:relative;display:block;margin:12px auto;width:79.59%;aspect-ratio:815/130;background:url(/bg.webp?v=2) 50.24% 89.26%/125.65% auto;container-type:inline-size}
+#back span{position:absolute;left:17.8%;top:28%;width:64.4%;height:46%;display:flex;align-items:center;justify-content:space-between;padding:0 2cqw;background:#2a0307;border-radius:2cqw;color:#fff;font-size:4.6cqw;font-weight:700;text-shadow:0 0 1.5cqw #ff2a3a}
+main a{position:absolute;border-radius:3cqw;-webkit-tap-highlight-color:#ff2a3a55}a:focus-visible{outline:2px solid #ff6a72}
 .num{display:flex;align-items:center;justify-content:center;direction:ltr;background:#0d0203;color:#fff;text-decoration:none;font-size:2.8cqw;font-weight:700;white-space:nowrap}
 </style></head><body><main>
 <img src="/developers.webp" alt="Eren Bot: المطوران Izuku Midoriya و Eren Yeager">
@@ -83,7 +85,9 @@ ${spot(617, 1038, 280, 45, 'https://wa.me/' + EREN, 'تواصل عبر واتس�
 ${spot(634, 1093, 246, 31, 'https://wa.me/' + EREN, 'رقم Eren Yeager', '+962 7 9616 3926', 'num')}
 ${spot(423, 1310, 224, 41, 'https://wa.me/' + EREN, 'إرسال الشكوى')}
 ${spot(743, 1311, 199, 41, CHANNEL, 'الانتقال إلى القناة')}
-</main></body></html>`;
+</main>
+<a id="back" href="/"><span><b>»</b>رجوع لصفحة التنصيب<b>«</b></span></a>
+</body></html>`;
 
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
 
@@ -107,7 +111,9 @@ export function handleWebsite(req, res, mainNumber) {
     }
     if (url.pathname === '/bg.webp') {
         res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'max-age=86400' });
-        res.end(readFileSync(new URL('./site.webp', import.meta.url)));
+        // يقبل الملف باسم site.webp أو «site (1).webp»
+        const bg = ['./site.webp', './site%20(1).webp'].map((f) => new URL(f, import.meta.url)).find((f) => existsSync(f));
+        res.end(bg ? readFileSync(bg) : '');
         return true;
     }
     if (url.pathname === '/api/stats') return json(res, 200, webStats()), true;
