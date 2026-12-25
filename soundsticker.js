@@ -1,4 +1,4 @@
-// الملصقات الصوتية: .ملصق_صوتي و .بحث_صوتي
+// الملصقات الصوتية: .ملصق_صوتي
 // مكتبة Baileys الحالية لا تعرف هذا النوع بعد، لذلك نضيف حقوله يدوياً عند ترميز الرسالة.
 // البنية: Message(134) → FutureProofMessage.message(1) → stickerMessage(26) → audioMessage(26) مع streamingSidecar
 import fs from 'fs';
@@ -7,15 +7,12 @@ import path from 'path';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
 import * as BaileysNs from '@whiskeysockets/baileys';
-import { searchVideos, downloadYt, withSlot } from './lib/dl.js';
-import { tiktokSearch, getEditBuf } from './moredl.js';
 
 // نجرب أكثر من نسخة ffmpeg حتى لا يتوقف الأمر بسبب نسخة ناقصة أو مسار خاطئ
 // ffmpeg-static نسخة مرفقة مع المشروع تُستعمل إذا لم يوجد ffmpeg صالح على السيرفر
 const BUNDLED_FFMPEG = await import('ffmpeg-static').then((m) => m.default).catch(() => null);
 const FFMPEGS = [...new Set([process.env.FFMPEG_PATH, fs.existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : null, 'ffmpeg', BUNDLED_FFMPEG].filter(Boolean))];
 const CLIP_SEC = 5;          // مدة الملصق الصوتي المصنوع من فيديو
-const PACK_SIZE = 30;
 const lib = (name) => BaileysNs[name] || BaileysNs.default?.[name];
 const SOUNDS = new WeakMap(); // mediaKey للملصق -> audioMessage
 
@@ -117,7 +114,7 @@ async function sendSoundSticker(c, { sticker, audio, mimetype, seconds }, quoted
     try {
         const sharp = (await import('sharp')).default;
         stickerMessage.pngThumbnail = await sharp(sticker).resize(96, 96, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-    } catch (e) { console.error('[بحث_صوتي] المصغرة:', e?.message || e); }
+    } catch (e) { console.error('[ملصق_صوتي] المصغرة:', e?.message || e); }
     audioMessage.streamingSidecar = streamingSidecar(audio, Buffer.from(audioMessage.mediaKey));
     const full = lib('generateWAMessageFromContent')(c.from, { stickerMessage }, { userJid: c.sock.user.id, ...(quoted ? { quoted } : {}) });
     SOUNDS.set(full.message.stickerMessage.mediaKey, audioMessage);
@@ -134,118 +131,4 @@ export async function cmdSoundSticker(c, { getTarget, download, makeSticker }) {
         if (!clip) return c.reply('❌ تعذر استخراج الصوت، تأكد أن الفيديو فيه صوت.');
         await sendSoundSticker(c, clip, c.msg);
     } finally { fs.rmSync(input, { force: true }); }
-}
-
-export async function cmdSoundPack(c, { makeSticker, translate, busy }) {
-    const name = c.args.replace(/\s+/g, ' ').trim().slice(0, 60);
-    if (!name) return c.reply('📌 اكتب اسم الشخصية بعد الأمر.\nمثال: `.بحث_صوتي ايرين`');
-    if (busy.has(c.from)) return c.reply('⏳ توجد حزمة قيد الإرسال في هذه المحادثة، انتظر حتى تنتهي.');
-    busy.add(c.from);
-    try {
-        await c.reply(`╭━━━〔 🔊 〕━━━╮\n『 ${name} 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n〔 🔎 〕 جاري تجهيز الحزمة الصوتية...`);
-        let keyword = name;
-        if (/[\u0600-\u06FF]/.test(name)) {
-            try { keyword = (await translate(name, 'en')).text.trim() || name; } catch (e) { /* نكمل بالاسم الأصلي */ }
-        }
-        const videos = new Map();
-        for (const q of [`${keyword} voice lines shorts`, `${keyword} best moments shorts`]) {
-            try {
-                for (const v of await searchVideos(q, 10)) if (v.duration >= CLIP_SEC && v.duration <= 180) videos.set(v.id, v);
-            } catch (e) { console.error('[بحث_صوتي] البحث:', e?.message || e); }
-        }
-        // نجهز كل الملصقات أولاً ثم نرسلها معاً دفعة واحدة
-        const clips = [];
-        const cutClips = async (buffer, duration) => {
-            const input = path.join(os.tmpdir(), `snd_src_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.mp4`);
-            try {
-                fs.writeFileSync(input, buffer);
-                // حتى 3 مقاطع غير متداخلة من الفيديو الواحد
-                const count = Math.max(1, Math.min(3, Math.floor(duration / CLIP_SEC)));
-                for (let i = 0; i < count && clips.length < PACK_SIZE; i++) {
-                    const clip = await buildClip(input, Math.floor((duration / count) * i), makeSticker);
-                    if (!clip) break;
-                    clips.push(clip);
-                }
-            } finally { fs.rmSync(input, { force: true }); }
-        };
-        for (const v of videos.values()) {
-            if (clips.length >= PACK_SIZE) break;
-            try { await cutClips((await withSlot(() => downloadYt(v.id, '360'))).buffer, v.duration); }
-            catch (e) { console.error('[بحث_صوتي]', v.id, e?.message || e); }
-        }
-        // مصدر احتياطي إذا حجب يوتيوب السيرفر أو لم تكفِ النتائج: تيك توك
-        for (const q of [`${keyword} edit`, `${keyword} voice`, `${keyword} anime`]) {
-            if (clips.length >= PACK_SIZE) break;
-            const notes = [];
-            let found = [];
-            try { found = await tiktokSearch(q, notes); } catch (e) { console.error('[بحث_صوتي] تيك توك:', e?.message || e); }
-            for (const v of found) {
-                if (clips.length >= PACK_SIZE) break;
-                if (videos.has(v.id)) continue;
-                videos.set(v.id, v);
-                try {
-                    const buf = await getEditBuf(v, notes);
-                    if (buf) await cutClips(buf, v.duration || CLIP_SEC);
-                } catch (e) { console.error('[بحث_صوتي]', v.id, e?.message || e); }
-            }
-            if (notes.length) console.error('[بحث_صوتي] تيك توك:', notes.join(' | '));
-        }
-        let sent = 0;
-        for (const clip of clips) {
-            try { await sendSoundSticker(c, clip); sent++; } catch (e) { console.error('[بحث_صوتي] الإرسال:', e?.message || e); }
-            await new Promise((r) => setTimeout(r, 250));
-        }
-        await c.reply(sent ? `✅ اكتملت الحزمة الصوتية: ${sent} ملصقاً.` : '❌ تعذر تجهيز ملصقات صوتية الآن، حاول لاحقاً أو جرّب اسماً آخر.');
-    } finally { busy.delete(c.from); }
-}
-
-// .بحث_صوتي <اسم> : ملصق واحد له صوت للشخصية يُرسل مباشرة
-const SEARCH_LIMIT_MS = 100000;   // بعدها يصل رد بالفشل بدل الصمت
-const within = (promise, ms) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('TIMEOUT')), ms);
-    Promise.resolve(promise).then(resolve, reject).finally(() => clearTimeout(timer));
-});
-
-export async function cmdSoundSearch(c, { makeSticker, translate }) {
-    const name = c.args.replace(/\s+/g, ' ').trim().slice(0, 60);
-    if (!name) return c.reply('📌 اكتب اسم الشخصية بعد الأمر.\nمثال: `.بحث_صوتي ايرين`');
-    const end = Date.now() + SEARCH_LIMIT_MS;
-    const step = (promise, max) => within(promise, Math.max(1, Math.min(max, end - Date.now())));
-    const log = (where, e) => console.error('[بحث_صوتي]', where, e?.message || e);
-    let keyword = name;
-    if (/[\u0600-\u06FF]/.test(name)) {
-        try { keyword = (await step(translate(name, 'en'), 8000)).text.trim() || name; } catch (e) { log('الترجمة', e); }
-    }
-    const send = async (buffer) => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snd_one_'));
-        try {
-            const input = path.join(dir, 'in.mp4');
-            fs.writeFileSync(input, buffer);
-            const clip = await buildClip(input, 0, makeSticker);
-            if (!clip) throw new Error('NO_AUDIO');   // مقطع بلا صوت: نجرّب غيره
-            await sendSoundSticker(c, clip, c.msg);
-        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-    };
-    const notes = [];
-    // تيك توك أولاً لأنه أسرع، ثم يوتيوب
-    try {
-        const found = await step(tiktokSearch(`${keyword} voice`, notes), 25000);
-        for (const v of found.slice(0, 4)) {
-            if (Date.now() >= end) break;
-            try {
-                const buf = await step(getEditBuf(v, notes), 30000);
-                if (buf) return await step(send(buf), 60000);
-            } catch (e) { log('تيك توك ' + v.id, e); }
-        }
-    } catch (e) { log('بحث تيك توك', e); }
-    try {
-        const found = (await step(searchVideos(`${keyword} anime voice lines shorts`, 10), 20000)).filter((v) => v.duration >= CLIP_SEC && v.duration <= 180);
-        for (const v of found.slice(0, 2)) {
-            if (Date.now() >= end) break;
-            try { return await step(send((await step(withSlot(() => downloadYt(v.id, '360')), 45000)).buffer), 45000); }
-            catch (e) { log('يوتيوب ' + v.id, e); }
-        }
-    } catch (e) { log('بحث يوتيوب', e); }
-    if (notes.length) log('تفاصيل', notes.join(' | '));
-    await c.reply('❌ تعذر جلب ملصق صوتي الآن، حاول لاحقاً أو جرّب اسماً آخر.');
 }
