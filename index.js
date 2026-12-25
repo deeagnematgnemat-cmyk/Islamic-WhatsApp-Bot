@@ -516,6 +516,7 @@ validCommands.push('مستواي', 'توب_المستويات', 'تايتن', '�
 function isValidCmd(fullCmd) {
 const base = fullCmd.split(' ')[0];
 if (base === 'قائمة_الاقسام') return true;
+if (/^خفي(\s|$)/.test(fullCmd)) return true;
 if (validCommands.includes(fullCmd)) return true;
 if (validCommands.includes(base)) return true;
 return false;
@@ -2076,6 +2077,7 @@ cmd = cmd.replace(/^صورة[ _](ال|لل)ترحيب(?:[ _](افتراضي))?$/
 const CMD_FIXES = { 'مكافاة': 'مكافأة', 'الالقاب': 'قائمة_الالقاب', 'حظر رابط': 'حظر_رابط', 'سماح رابط': 'سماح_رابط', 'حظر شتم': 'حظر_شتم', 'سماح شتم': 'سماح_شتم', 'حظر جهات': 'حظر_جهات', 'سماح جهات': 'سماح_جهات', 'حظر_جهات_الاتصال': 'حظر_جهات', 'سماح_جهات_الاتصال': 'سماح_جهات', 'ايقاف البوت': 'ايقاف_البوت', 'تفعيل البوت': 'تفعيل_البوت' };
 if (Object.hasOwn(CMD_FIXES, cmd)) cmd = CMD_FIXES[cmd];
 let cmdBase = /^تغيير_(ترحيب|توديع)\n/.test(cmd) ? cmd.split('\n')[0] : cmd.split(' ')[0];    
+if (/^خفي\s/.test(cmd)) cmdBase = 'خفي';
 
 if (!isValidCmd(cmdBase) && !isValidCmd(cmd)) return;    
 
@@ -2097,6 +2099,25 @@ if (!isGroup && await handleAnimePrivate({ sock, msg, from, sender, isGroup, cmd
 if (!isGroup && cmdBase !== 'devinfo_form') {    
     return sendBotMessage(sock, from, { text: `❌ عذراً، هذا الأمر مخصص للمجموعات فقط ولا يعمل في الشات الخاص!` });    
 }    
+
+// أوامر للمشرفين والمطورين فقط
+if (['توب_نقاط', 'الاغنياء', 'توب_التفاعل', 'توب_المستويات', 'توب_المهاجمين', 'خفي'].includes(cmdBase) && !isSenderAdmin && !isSenderDev && !(cmdBase !== 'خفي' && isVipUser(sender))) {
+    return sendBotMessage(sock, from, { text: '❌ هذا الأمر مخصص للمشرفين والمطور فقط لا غير!' });
+}
+
+// .خفي <الكلام> : يرسل الكلام مع منشن مخفي لكل أعضاء المجموعة
+if (cmdBase === 'خفي') {
+    const hiddenText = trimmedBody.substring(1).trim().replace(/^خفي\s*/, '');
+    if (!hiddenText) return sendBotMessage(sock, from, { text: '📌 اكتب الكلام بعد الأمر: `.خفي الكلام`' });
+    try {
+        const meta = await sock.groupMetadata(from);
+        await sendBotMessage(sock, from, { text: hiddenText, mentions: meta.participants.map(p => p.id) });
+    } catch (e) {
+        console.error('خطأ المنشن المخفي:', e?.message || e);
+        await sendBotMessage(sock, from, { text: '❌ تعذر إرسال الرسالة.' });
+    }
+    return;
+}
 
 if (await handleIslamicCommand({ sock, from, sender, cmd, cmdBase, isSenderAdmin, isSenderDev, sendBotMessage })) return;
 if (await handleFeatureCommand({ sock, msg, from, sender, cmd, cmdBase, trimmedBody, isSenderAdmin, isSenderDev, getUserProfilePic })) return;
