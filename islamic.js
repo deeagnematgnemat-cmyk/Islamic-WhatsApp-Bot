@@ -7,7 +7,7 @@ import fs from 'fs';
 import axios from 'axios';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { sendSectionWithButtons } from './menu.js';
+import { sendSectionWithButtons, deco } from './menu.js';
 import { resolveSurah, _internalMore } from './moredl.js';
 import { cmdSurahInfo, cmdHadith } from './islamic2.js';
 
@@ -351,8 +351,8 @@ let store = {};
 try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (d && typeof d === 'object') store = d; } catch (e) {}
 const saveStore = () => { try { fs.writeFileSync(FILE, JSON.stringify(store)); } catch (e) {} };
 
-const cancelButton = (key) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '🔕 إلغاء التذكير', id: `.الغاء_تذكير ${key}` }) });
-const cancelAllButton = () => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '🔕 إلغاء كل التذكيرات', id: '.الغاء_تذكير الكل' }) });
+const cancelButton = (key) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: deco('🔕 إلغاء التذكير'), id: `.الغاء_تذكير ${key}` }) });
+const cancelAllButton = () => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: deco('🔕 إلغاء كل التذكيرات'), id: '.الغاء_تذكير الكل' }) });
 
 async function sendWithButtons(sock, jid, text, buttons, send) {
     try { if (await sendSectionWithButtons(sock, jid, text, null, null, buttons)) return; } catch (e) {}
