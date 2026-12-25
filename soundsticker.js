@@ -17,7 +17,7 @@ const FFMPEGS = [...new Set([process.env.FFMPEG_PATH, fs.existsSync('/usr/bin/ff
 const CLIP_SEC = 5;          // مدة الملصق الصوتي المصنوع من فيديو
 const PACK_SIZE = 30;
 const lib = (name) => BaileysNs[name] || BaileysNs.default?.[name];
-const SOUNDS = new WeakMap(); // stickerMessage -> audioMessage
+const SOUNDS = new WeakMap(); // mediaKey للملصق -> audioMessage
 
 export function patchProto(proto = lib('proto')) {
     const Message = proto?.Message;
@@ -25,7 +25,7 @@ export function patchProto(proto = lib('proto')) {
     const original = Message.encode;
     const encode = function (message, writer) {
         const sticker = message?.stickerMessage;
-        const audio = sticker && SOUNDS.get(sticker);
+        const audio = sticker?.mediaKey && SOUNDS.get(sticker.mediaKey);
         if (!audio) return original.call(this, message, writer);
         const w = original.call(this, { ...message, stickerMessage: null }, writer);
         w.uint32((26 << 3) | 2).fork();
@@ -112,7 +112,7 @@ async function sendSoundSticker(c, { sticker, audio, mimetype, seconds }, quoted
     const { audioMessage } = await lib('prepareWAMessageMedia')({ audio, mimetype, ptt: false, seconds }, { upload });
     audioMessage.streamingSidecar = streamingSidecar(audio, Buffer.from(audioMessage.mediaKey));
     const full = lib('generateWAMessageFromContent')(c.from, { stickerMessage }, { userJid: c.sock.user.id, ...(quoted ? { quoted } : {}) });
-    SOUNDS.set(full.message.stickerMessage, audioMessage);
+    SOUNDS.set(full.message.stickerMessage.mediaKey, audioMessage);
     await c.sock.relayMessage(c.from, full.message, { messageId: full.key.id });
 }
 
@@ -189,4 +189,43 @@ export async function cmdSoundPack(c, { makeSticker, translate, busy }) {
         }
         await c.reply(sent ? `✅ اكتملت الحزمة الصوتية: ${sent} ملصقاً.` : '❌ تعذر تجهيز ملصقات صوتية الآن، حاول لاحقاً أو جرّب اسماً آخر.');
     } finally { busy.delete(c.from); }
+}
+
+// .بحث_صوتي <اسم> : ملصق صوتي واحد للشخصية يُرسل مباشرة
+export async function cmdSoundSearch(c, { makeSticker, translate }) {
+    const name = c.args.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return c.reply('📌 اكتب اسم الشخصية بعد الأمر.\nمثال: `.بحث_صوتي ايرين`');
+    let keyword = name;
+    if (/[\u0600-\u06FF]/.test(name)) {
+        try { keyword = (await translate(name, 'en')).text.trim() || name; } catch (e) { /* نكمل بالاسم الأصلي */ }
+    }
+    const trySend = async (buffer) => {
+        const input = path.join(os.tmpdir(), `snd_one_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.mp4`);
+        try {
+            fs.writeFileSync(input, buffer);
+            const clip = await buildClip(input, 0, makeSticker, 8);
+            if (!clip) return false;
+            await sendSoundSticker(c, clip, c.msg);
+            return true;
+        } finally { fs.rmSync(input, { force: true }); }
+    };
+    // يوتيوب أولاً، وإن تعذر فتيك توك
+    try {
+        const found = (await searchVideos(`${keyword} anime voice lines shorts`, 10)).filter((v) => v.duration >= CLIP_SEC && v.duration <= 180);
+        for (const v of found.slice(0, 3)) {
+            try { if (await trySend((await withSlot(() => downloadYt(v.id, '360'))).buffer)) return; }
+            catch (e) { console.error('[بحث_صوتي]', v.id, e?.message || e); }
+        }
+    } catch (e) { console.error('[بحث_صوتي] البحث:', e?.message || e); }
+    const notes = [];
+    try {
+        for (const v of (await tiktokSearch(`${keyword} voice`, notes)).slice(0, 4)) {
+            try {
+                const buf = await getEditBuf(v, notes);
+                if (buf && await trySend(buf)) return;
+            } catch (e) { console.error('[بحث_صوتي]', v.id, e?.message || e); }
+        }
+    } catch (e) { console.error('[بحث_صوتي] تيك توك:', e?.message || e); }
+    if (notes.length) console.error('[بحث_صوتي]', notes.join(' | '));
+    await c.reply('❌ تعذر جلب ملصق صوتي الآن، حاول لاحقاً أو جرّب اسماً آخر.');
 }
