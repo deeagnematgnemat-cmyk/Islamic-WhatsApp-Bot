@@ -4,6 +4,7 @@
 // يعتمد على نفس محرّك lib/dl.js (yt-dlp + ffmpeg) ونفس متغيرات البيئة (الكوكيز/البروكسي/الحدود).
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'crypto';
 import { cmdYtSearch, _internal as YT } from './ytsearch.js';
 import { sendVideoCarousel, sendCardWithButtons, selectButton } from './menu.js';
 import {
@@ -451,9 +452,7 @@ async function cmdVideoInfo(c, fallbackText) {
 }
 
 // ---------------------------------------------------------------- ايدت: 3 إيديتات من تيك توك (بطاقات فيديو أفقية)
-const EDITS_COUNT = 3;
 const EDIT_MAX_MB = 14;                       // أكبر حجم لفيديو داخل بطاقة (البطاقات الثقيلة قد ترفضها واتساب)
-const EDIT_CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb8jc2PFHWq9IwKDk50d';
 const EDIT_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 const absTik = (u, host = 'https://www.tikwm.com') => (String(u || '').startsWith('/') ? host + u : String(u || ''));
@@ -499,7 +498,7 @@ function normTik(v, host) {
     return {
         id, title: String(v.title || '').trim(), author: uid || String(v.author?.nickname || '').trim(),
         duration: Number(v.duration || 0), plays: Number(v.play_count || 0),
-        play: absTik(v.play || v.hdplay, host), cover: absTik(v.cover || v.origin_cover || '', host), url: uid && id ? `https://www.tiktok.com/@${uid}/video/${id}` : ''
+        play: absTik(v.play || v.hdplay, host), hd: absTik(v.hdplay || '', host), cover: absTik(v.cover || v.origin_cover || '', host), url: uid && id ? `https://www.tiktok.com/@${uid}/video/${id}` : ''
     };
 }
 
@@ -598,103 +597,105 @@ async function webSearchTikTok(query, notes) {
     return list;
 }
 
-// المصدر 5 (آخر حل): مقاطع قصيرة من يوتيوب عبر نفس محرّك .بحث_يوت
-async function ytShortsSearch(query, notes) {
-    try {
-        const items = await searchVideos(`${query} edit shorts`, 10);
-        return items.filter((i) => i.duration >= 5 && i.duration <= 90 && !i.live)
-            .map((i) => ({ id: i.id, title: i.title, author: i.channel, duration: i.duration, plays: i.views || 0, play: '', url: '', yt: true }));
-    } catch (e) { notes.push('يوتيوب: ' + String(e?.friendly || e?.message || e).slice(0, 80)); return []; }
+// ---------------------------------------------------------------- ايدت: أفضل 3 إيديتات من تيك توك حصراً
+const EDITS_COUNT = 3;
+const EDIT_WORDS = /edit|amv|[اإ]ي?دي?ت|تصميم/i;
+// أسماء تخطئ فيها الترجمة الآلية غالباً
+const EDIT_NAMES = {
+    'غوجو': ['gojo'], 'ليفاي': ['levi'], 'ايرين': ['eren'], 'غوكو': ['goku'], 'ناروتو': ['naruto'],
+    'ميسي': ['messi'], 'كريستيانو رونالدو': ['cristiano ronaldo', 'ronaldo', 'cr7']
+};
+const normText = (s) => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+const squash = (s) => normText(s).replace(/[^\p{L}\p{N}]/gu, '');
+
+async function editNames(name) {
+    const known = EDIT_NAMES[normText(name)];
+    const en = known ? known[0] : (/[\u0600-\u06FF]/.test(name) ? await toEnglish(name) : '');
+    return { en: en || name, variants: [...new Set([name, en, ...(known || [])].filter(Boolean))] };
+}
+
+// المقطع مقبول فقط إذا كان وصفه يذكر الاسم ويدل على أنه إيديت
+function editScore(v, variants) {
+    const title = squash(v.title);
+    const named = variants.some((n) => normText(n).split(/\s+/).map(squash).filter(Boolean).every((w) => title.includes(w)));
+    if (!named || !EDIT_WORDS.test(v.title)) return 0;
+    const exact = variants.some((n) => title.includes(squash(n) + 'edit')) ? 2 : 0;
+    return 10 + exact + Math.log10((v.plays || 0) + 1);      // المطابقة ثم الشعبية
 }
 
 async function fetchEdits(name, notes) {
-    const hasAr = /[\u0600-\u06FF]/.test(name);
-    const en = hasAr ? await toEnglish(name) : '';
-    const queries = [...new Set([en && en.toLowerCase() !== name.toLowerCase() ? `${en} edit` : '', `${name} edit`, hasAr ? `${name} ايدت` : `${name} edits`, en ? `${en} anime edit` : ''].filter(Boolean))];
-    const keyOf = (v) => (v.yt ? 'yt:' : '') + (v.id || v.url);
-    const seen = new Set(), pool = [], tried = new Set(), got = [];
+    const { en, variants } = await editNames(name);
+    const seen = new Set(), pool = [];
     const add = (list) => {
         for (const v of list) {
-            const key = keyOf(v);
-            if (!key || seen.has(key) || !(v.play || v.url || v.yt)) continue;
+            if (!v.id || !v.url || seen.has(v.id)) continue;
             if (v.duration && (v.duration < 4 || v.duration > 120)) continue;
-            seen.add(key); pool.push(v);
+            const score = editScore(v, variants);
+            if (!score) continue;
+            seen.add(v.id); pool.push({ ...v, score });
         }
     };
-    const isEdit = (v) => /edit|ايدت|إيدت|ايديت|إيديت|amv|fyp/i.test(v.title) ? 1 : 0;
-    const harvest = async () => {
-        const fresh = pool.filter((v) => !tried.has(keyOf(v))).sort((a, b) => (isEdit(b) - isEdit(a)) || (b.plays - a.plays));
-        for (let i = 0; i < fresh.length && got.length < EDITS_COUNT;) {
-            const part = fresh.slice(i, i + (EDITS_COUNT - got.length));
-            i += part.length;
-            part.forEach((v) => tried.add(keyOf(v)));
-            const results = await Promise.allSettled(part.map(async (v) => {
-                const buf = await getEditBuf(v, notes);
-                if (!buf) throw new Error('NO_BUF');
-                return { v, buf };
-            }));
-            for (const r of results) if (r.status === 'fulfilled' && got.length < EDITS_COUNT) got.push(r.value);
-        }
-    };
-    // 1) بحث tikwm
-    for (let i = 0; i < queries.length && pool.length < 9; i++) {
+    // 1) البحث داخل تيك توك
+    const queries = [...new Set([`${en} edit`, `${name} edit`, `${name} ايدت`])];
+    for (let i = 0; i < queries.length; i++) {
         if (i) await sleepMs(1300);                                   // tikwm يحدّد طلباً تقريباً كل ثانية
         add(await tikwmSearch(queries[i], notes));
     }
+    const got = [], tried = new Set(), hashes = new Set();
+    const harvest = async () => {
+        const fresh = pool.filter((v) => !tried.has(v.id)).sort((a, b) => b.score - a.score);
+        for (const v of fresh) {
+            if (got.length >= EDITS_COUNT) break;
+            tried.add(v.id);
+            // الروابط المحذوفة أو الخاصة أو التالفة تُتجاوز
+            const buf = await getEditBuf({ ...v, play: v.hd || v.play }, notes);
+            if (!buf) continue;
+            const hash = createHash('sha1').update(buf).digest('hex');
+            if (hashes.has(hash)) continue;
+            hashes.add(hash); got.push({ v, buf });
+        }
+    };
     await harvest();
-    // 2) بحث ويب عن روابط تيك توك
+    // 2) احتياط من تيك توك نفسه: صفحة الهاشتاق
     if (got.length < EDITS_COUNT) {
-        for (const q of queries.slice(0, 2)) { add(await webSearchTikTok(q, notes)); if (pool.length - tried.size >= 6) break; }
-        await harvest();
+        const base = en.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (base) { add(await tagSearch(base + 'edit', notes)); add(await tagSearch(base, notes)); await harvest(); }
     }
-    // 3) هاشتاق تيك توك عبر yt-dlp
-    if (got.length < EDITS_COUNT) {
-        const base = (en || name).toLowerCase().replace(/[^a-z0-9]/g, '');
-        for (const tag of base ? [base + 'edit', base] : []) { add(await tagSearch(tag, notes)); }
-        await harvest();
-    }
-    // 4) آخر حل: مقاطع قصيرة من يوتيوب
-    if (got.length < EDITS_COUNT) {
-        add(await ytShortsSearch(en || name, notes));
-        await harvest();
-    }
-    if (!got.length) notes.push(`مرشّحون=${pool.length}`);
     return got;
 }
 
 async function cmdEdits(c) {
     const name = String(c.args || '').replace(URL_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-    if (!name) return c.reply(usage('.ايدت', '<اسم الشخصية>', 'ناروتو', false) + '\n🎬 يجلب لك 3 إيديتات من تيك توك بشكل بطاقات أفقية.');
+    if (!name) return c.reply(usage('.ايدت', '<اسم الشخصية>', 'غوجو', false));
     await waiting(c, '🎬', 'إيديتات تيك توك', 'تيك توك');
     const notes = [];
     const got = await withSlot(() => fetchEdits(name, notes));
     if (!got.length) {
         console.error('[ايدت] لم تُجلب نتائج:', notes.join(' | '));
-        const err = new DlError(`❌ لم أجد إيديتات لـ «${name}». جرّب اسماً آخر أو اكتبه بالإنجليزية.`);
+        const err = new DlError(`❌ لم أجد إيديتات صالحة في تيك توك لـ «${name}». جرّب اسماً آخر أو اكتبه بالإنجليزية.`);
         err.debug = notes.join('\n');
         throw err;
     }
+    const partial = got.length < EDITS_COUNT ? `⚠️ المتاح حالياً ${got.length} من ${EDITS_COUNT} فقط.` : '';
     const cards = got.map(({ v, buf }, i) => ({
         video: buf,
         body: `*🎬 إيديت ${i + 1}*\n\n` + [
-            row('📛', 'العنوان', cut(v.title, 70) || '—'),
-            row('👤', 'الحساب', '@' + (cut(v.author, 30) || '—')),
-            ...(v.duration ? [row('⏱️', 'المدة', fmtDuration(v.duration))] : []),
-            ...(v.yt ? [row('📱', 'المصدر', 'يوتيوب شورتس')] : [])
+            row('👤', 'الحساب', '@' + (v.author || '—')),
+            row('🔗', 'الرابط', v.url)
         ].join('\n'),
         footer: `🤖 ${DEV}`,
-        url: EDIT_CHANNEL_URL,
-        button: '📢 انضمام للقناة'
+        url: v.url
     }));
     if (got.length >= 2) {
         try {
-            await sendVideoCarousel(c.sock, c.from, cards, { text: `🎬 *إيديتات ${cut(name, 40)}*`, footer: '👈 مرّر لرؤية باقي الإيديتات' });
+            await sendVideoCarousel(c.sock, c.from, cards, { text: `🎬 *إيديتات ${cut(name, 40)}*${partial ? '\n' + partial : ''}`, footer: '👈 مرّر لرؤية باقي الإيديتات' });
             return;
         } catch (e) { console.error('[ايدت] تعذر الكاروسيل، سيتم الإرسال منفصلاً:', e?.message || e); }
     }
-    for (let i = 0; i < got.length; i++) {          // احتياط: كل إيديت في رسالة مستقلة
+    for (let i = 0; i < got.length; i++) {
         await c.media({ video: got[i].buf, mimetype: 'video/mp4', caption: cards[i].body + `\n\n🤖 ${DEV}` });
     }
+    if (partial) await c.reply(partial);
 }
 
 export async function tiktokSearch(query, notes) {
