@@ -23,6 +23,9 @@ section{padding:0 18px 30px;line-height:1.9}#code{direction:ltr;display:flex;gap
 #code span{width:36px;line-height:46px;border-radius:8px;border:2px solid #ff2a3a;background:#24050a;font-size:20px;font-weight:700}
 #copy{font:inherit;color:#fff;background:#9c0f1c;border:1px solid #ff6a72;border-radius:10px;padding:10px 30px;margin-top:14px}
 ol{text-align:right}[hidden]{display:none!important}
+#dev{position:absolute;left:10.25%;top:91.15%;width:79.59%;aspect-ratio:815/130;background:url(/bg.webp?v=2) 50.24% 89.26%/125.65% auto;container-type:inline-size}
+#dev span{position:absolute;left:17.8%;top:28%;width:64.4%;height:46%;display:flex;align-items:center;justify-content:space-between;padding:0 2cqw;background:#2a0307;border-radius:2cqw;color:#fff;font-size:4.6cqw;font-weight:700;text-shadow:0 0 1.5cqw #ff2a3a}
+a:focus-visible{outline:2px solid #ff6a72}
 </style></head><body><main><div id="art">
 <img src="/bg.webp?v=2" alt="Eren Bot: بوابتك إلى عالم من الخدمات. يمكنك إنهاء الربط من الأجهزة المرتبطة، ولا تشارك رمز التفعيل.">
 <b class="o n" id="free" style="left:20.02%;top:43.10%;width:8.30%;height:3.52%">-</b>
@@ -31,6 +34,7 @@ ol{text-align:right}[hidden]{display:none!important}
 <select class="o" id="cc" aria-label="الدولة" style="left:22.66%;top:53.65%;width:62.79%;height:3.26%"></select>
 <input class="o" id="num" type="tel" inputmode="numeric" dir="ltr" placeholder="7XXXXXXXX" aria-label="رقمك بدون رمز الدولة" style="left:16.11%;top:61.00%;width:62.01%;height:3.26%">
 <button id="go" aria-label="احصل على رمز التفعيل" style="left:20.51%;top:83.85%;width:59.08%;height:4.43%"></button>
+<a id="dev" href="/developers"><span><b>»</b>تواصل مع المطورين<b>«</b></span></a>
 </div><section>
 <p id="full" dir="ltr"></p><p id="msg" role="status"></p><div id="code"></div><button id="copy" hidden>نسخ الرمز</button>
 <ol id="steps" hidden><li>افتح واتساب ثم «الأجهزة المرتبطة»</li><li>اضغط «ربط جهاز»</li><li>اختر «الربط برقم الهاتف»</li><li>أدخل الرمز خلال 3 دقائق</li></ol>
@@ -58,6 +62,29 @@ $('go').disabled=false};
 $('copy').onclick=()=>navigator.clipboard.writeText(code).then(()=>$('msg').textContent='تم نسخ الكود').catch(()=>{});
 </script></body></html>`;
 
+// صفحة التواصل مع المطورين: الصورة وفوقها أزرار بنفس مواضعها (الأبعاد من صورة 1024×1536)
+const CHANNEL = 'https://whatsapp.com/channel/0029VbAyOwm3mFY0ohjZCB04';
+const MIDORIYA = '963998598832';
+const EREN = '962796163926';
+const spot = (x, y, w, h, href, label, text = '', cls = '') => `<a class="${cls}" href="${href}" target="_blank" rel="noopener" aria-label="${label}" style="left:${(x / 10.24).toFixed(2)}%;top:${(y / 15.36).toFixed(2)}%;width:${(w / 10.24).toFixed(2)}%;height:${(h / 15.36).toFixed(2)}%">${text}</a>`;
+const DEV_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Eren Bot | المطورين</title>
+<style>
+body{margin:0;background:#080102;font-family:Tahoma,sans-serif}main{max-width:500px;margin:auto;position:relative;container-type:inline-size}
+img{display:block;width:100%}a{position:absolute;border-radius:3cqw;-webkit-tap-highlight-color:#ff2a3a55}a:focus-visible{outline:2px solid #ff6a72}
+.num{display:flex;align-items:center;justify-content:center;direction:ltr;background:#0d0203;color:#fff;text-decoration:none;font-size:2.8cqw;font-weight:700;white-space:nowrap}
+</style></head><body><main>
+<img src="/developers.webp" alt="Eren Bot: المطوران Izuku Midoriya و Eren Yeager">
+${spot(32, 404, 212, 96, CHANNEL, 'رابط القناة')}
+${spot(523, 404, 214, 96, 'https://wa.me/' + EREN, 'قسم الشكاوى')}
+${spot(133, 1038, 280, 45, 'https://wa.me/' + MIDORIYA, 'تواصل عبر واتساب مع Izuku Midoriya')}
+${spot(150, 1093, 246, 31, 'https://wa.me/' + MIDORIYA, 'رقم Izuku Midoriya', '+963 998 598 832', 'num')}
+${spot(617, 1038, 280, 45, 'https://wa.me/' + EREN, 'تواصل عبر واتساب مع Eren Yeager')}
+${spot(634, 1093, 246, 31, 'https://wa.me/' + EREN, 'رقم Eren Yeager', '+962 7 9616 3926', 'num')}
+${spot(423, 1310, 224, 41, 'https://wa.me/' + EREN, 'إرسال الشكوى')}
+${spot(743, 1311, 199, 41, CHANNEL, 'الانتقال إلى القناة')}
+</main></body></html>`;
+
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
 
 // ترجع true إذا عالجت الطلب
@@ -66,6 +93,16 @@ export function handleWebsite(req, res, mainNumber) {
     if (req.method === 'GET' && url.pathname === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(PAGE);
+        return true;
+    }
+    if (req.method === 'GET' && url.pathname === '/developers') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(DEV_PAGE);
+        return true;
+    }
+    if (url.pathname === '/developers.webp') {
+        res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'max-age=86400' });
+        res.end(readFileSync(new URL('./developers.webp', import.meta.url)));
         return true;
     }
     if (url.pathname === '/bg.webp') {
