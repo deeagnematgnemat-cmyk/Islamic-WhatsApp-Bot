@@ -449,7 +449,7 @@ export async function handleIslamicCommand({ sock, from, sender, cmd, cmdBase, i
 }
 
 // ------------------------------------------------------------ مجدول التذكير (يعمل لكل اتصال/بوت)
-export function setupIslamicReminders(sock, sendBotMessage) {
+export function setupIslamicReminders(sock, sendBotMessage, isStopped) {
     const timer = setInterval(async () => {
         try {
             const myId = jidDigits(sock.user?.id);
@@ -458,7 +458,7 @@ export function setupIslamicReminders(sock, sendBotMessage) {
             const today = ammanDateKey();
             for (const [gid, items] of Object.entries(store)) {
                 for (const [key, r] of Object.entries(items || {})) {
-                    if (!REMINDER_TYPES[key] || r.botId !== myId) continue;
+                    if (!REMINDER_TYPES[key] || r.botId !== myId || isStopped?.(gid)) continue;
                     const [h, m] = r.time.split(':').map(Number);
                     const due = ((nowMin - (h * 60 + m) + 1440) % 1440) < 10;
                     if (!due || r.last === today) continue;
