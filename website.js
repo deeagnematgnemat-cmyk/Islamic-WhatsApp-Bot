@@ -106,7 +106,7 @@ export function handleWebsite(req, res, mainNumber) {
     }
     if (url.pathname === '/developers.webp') {
         res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'max-age=86400' });
-        res.end(readFileSync(new URL('./developers.webp', import.meta.url)));
+        res.end(readFileSync(['./developers.webp', './developers%20(2).webp'].map((f) => new URL(f, import.meta.url)).find((f) => existsSync(f))));
         return true;
     }
     if (url.pathname === '/bg.webp') {
