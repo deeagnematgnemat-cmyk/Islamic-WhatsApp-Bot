@@ -11,7 +11,9 @@ import { searchVideos, downloadYt, withSlot } from './lib/dl.js';
 import { tiktokSearch, getEditBuf } from './moredl.js';
 
 // نجرب أكثر من نسخة ffmpeg حتى لا يتوقف الأمر بسبب نسخة ناقصة أو مسار خاطئ
-const FFMPEGS = [...new Set([process.env.FFMPEG_PATH, fs.existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : null, 'ffmpeg'].filter(Boolean))];
+// ffmpeg-static نسخة مرفقة مع المشروع تُستعمل إذا لم يوجد ffmpeg صالح على السيرفر
+const BUNDLED_FFMPEG = await import('ffmpeg-static').then((m) => m.default).catch(() => null);
+const FFMPEGS = [...new Set([process.env.FFMPEG_PATH, fs.existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : null, 'ffmpeg', BUNDLED_FFMPEG].filter(Boolean))];
 const CLIP_SEC = 5;          // مدة الملصق الصوتي المصنوع من فيديو
 const PACK_SIZE = 30;
 const lib = (name) => BaileysNs[name] || BaileysNs.default?.[name];
