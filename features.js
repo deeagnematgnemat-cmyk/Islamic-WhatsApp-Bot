@@ -1382,9 +1382,43 @@ function enhCachePut(buf) {
     ENH_CACHE.set(token, { buf, at: now });
     return token;
 }
+// ترميم الوجه والصورة بالذكاء الاصطناعي (CodeFormer على Replicate) — يعمل فقط عند وجود REPLICATE_API_TOKEN
+const RESTORE_VERSION = 'cc4956dd26fa5a7185d5660cc9100fab1b8070a1d1654a8bb5eb6d443b020bb2';
+async function aiRestore(buf) {
+    const sharp = await sharpOrFail();
+    const input = await sharp(buf, { failOn: 'none' }).rotate().flatten({ background: '#ffffff' })
+        .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    const auth = { Authorization: `Bearer ${process.env.REPLICATE_API_TOKEN}` };
+    let res = await fetch('https://api.replicate.com/v1/predictions', {
+        method: 'POST', signal: AbortSignal.timeout(90000),
+        headers: { ...auth, 'Content-Type': 'application/json', Prefer: 'wait' },
+        body: JSON.stringify({ version: RESTORE_VERSION, input: { image: 'data:image/jpeg;base64,' + input.toString('base64'), codeformer_fidelity: 0.7, background_enhance: true, face_upsample: true, upscale: 2 } })
+    });
+    if (!res.ok) throw new Error('Replicate HTTP ' + res.status);
+    let p = await res.json();
+    for (let i = 0; i < 60 && ['starting', 'processing'].includes(p.status); i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        res = await fetch(p.urls.get, { headers: auth, signal: AbortSignal.timeout(15000) });
+        if (!res.ok) throw new Error('Replicate HTTP ' + res.status);
+        p = await res.json();
+    }
+    if (p.status !== 'succeeded' || !p.output) throw new Error('Replicate ' + (p.error || p.status));
+    const img = await fetch(p.output, { signal: AbortSignal.timeout(60000) });
+    if (!img.ok) throw new Error('Replicate output HTTP ' + img.status);
+    return Buffer.from(await img.arrayBuffer());
+}
 async function enhanceImage(buf, mode) {
     const sharp = await sharpOrFail();
     const target = ENH_TARGETS[mode].long;
+    if (process.env.REPLICATE_API_TOKEN) {
+        try {
+            const m = await sharp(buf, { failOn: 'none' }).metadata();
+            const turned = (m.orientation || 1) >= 5;
+            const r = await sharp(await aiRestore(buf), { failOn: 'none' }).resize(target, target, { fit: 'inside', kernel: 'lanczos3' })
+                .jpeg({ quality: 95, chromaSubsampling: '4:4:4', mozjpeg: true }).toBuffer({ resolveWithObject: true });
+            return { out: r.data, ow: turned ? m.height : m.width, oh: turned ? m.width : m.height, W: r.info.width, H: r.info.height };
+        } catch (e) { logErr('تحسين-ذكاء', e); }   // عند الفشل نكمل بالتحسين العادي
+    }
     let cur = await sharp(buf, { failOn: 'none' }).rotate().flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
     let w = cur.info.width, h = cur.info.height, ch = cur.info.channels;
     if (!w || !h) throw new Error('BAD_IMAGE');
