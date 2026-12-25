@@ -8,6 +8,7 @@ import crypto from 'crypto';
 import { execFile } from 'child_process';
 import * as BaileysNs from '@whiskeysockets/baileys';
 import { tiktokSearch, getEditBuf } from './moredl.js';
+import { searchVideos } from './lib/dl.js';
 
 // نجرب أكثر من نسخة ffmpeg حتى لا يتوقف الأمر بسبب نسخة ناقصة أو مسار خاطئ
 // ffmpeg-static نسخة مرفقة مع المشروع تُستعمل إذا لم يوجد ffmpeg صالح على السيرفر
@@ -128,36 +129,94 @@ export async function cmdSoundSticker(c, { getTarget, download, videoSticker }) 
     } finally { fs.rmSync(input, { force: true }); }
 }
 
-// .بحث_صوتي <الاسم> : يبحث في تيك توك عن مقطع قصير فيه صوت ويرسله ملصقاً صوتياً واحداً
+// ترجمة اسم الشخصية للإنجليزية (نتائجها أكثر بكثير)، وعند الفشل نرجع نصاً فارغاً
+async function englishName(name) {
+    if (!/[\u0600-\u06FF]/.test(name)) return '';
+    try {
+        const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=' + encodeURIComponent(name), { signal: AbortSignal.timeout(15000) });
+        const j = await res.json();
+        return String((j?.[0] || []).map((x) => x?.[0] || '').join('')).trim();
+    } catch (e) { return ''; }
+}
+
+// بحث الهاشتاق في tikwm: مسار مختلف عن البحث العادي الذي يُحجب أحياناً على السيرفرات
+async function hashtagSearch(word, notes) {
+    const host = 'https://www.tikwm.com';
+    const abs = (u) => (String(u || '').startsWith('/') ? host + u : String(u || ''));
+    const get = async (p, params) => {
+        const res = await fetch(`${host}${p}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(25000), headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13)', Accept: 'application/json', Referer: host + '/' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+    };
+    try {
+        const tag = word.replace(/[^\p{L}\p{N}_]/gu, '');
+        if (!tag) return [];
+        const found = await get('/api/challenge/search', { keywords: tag, count: '5', cursor: '0' });
+        const id = found?.data?.challenge_list?.[0]?.id;
+        if (!id) { notes.push(`هاشتاق ${tag}: لا يوجد`); return []; }
+        await new Promise((r) => setTimeout(r, 1300)); // tikwm يسمح بطلب تقريباً كل ثانية
+        const posts = await get('/api/challenge/posts', { challenge_id: id, count: '20', cursor: '0' });
+        return (posts?.data?.videos || []).map((v) => {
+            const vid = String(v.video_id || v.id || ''), user = String(v.author?.unique_id || '');
+            return { id: vid, title: String(v.title || ''), duration: Number(v.duration || 0), play: abs(v.play || v.hdplay), url: user && vid ? `https://www.tiktok.com/@${user}/video/${vid}` : '' };
+        });
+    } catch (e) { notes.push(`هاشتاق: ${String(e?.message || e).slice(0, 80)}`); return []; }
+}
+
+// مقاطع قصيرة من يوتيوب (نفس محرّك .بحث_يوت)
+async function shortsSearch(query, notes) {
+    try {
+        const items = await searchVideos(`${query} shorts`, 10);
+        return items.filter((i) => !i.live && i.duration >= 2 && i.duration <= 60)
+            .map((i) => ({ id: i.id, title: String(i.title || ''), duration: i.duration, yt: true }));
+    } catch (e) { notes.push('يوتيوب: ' + String(e?.friendly || e?.message || e).slice(0, 80)); return []; }
+}
+
+// .بحث_صوتي <الاسم> : يبحث في تيك توك ثم يوتيوب عن مقطع قصير فيه صوت ويرسله ملصقاً صوتياً واحداً
 export async function cmdSoundSearch(c, { videoSticker }) {
     const name = String(c.args || '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) return c.reply('📌 الاستخدام: `.بحث_صوتي <اسم الشخصية>`\nمثال: `.بحث_صوتي غوجو`');
     await c.reply(`🔎 جاري البحث عن ملصق صوتي لـ «${name}»...`);
 
     const notes = [];
-    let list = await tiktokSearch(`${name} صوت`, notes);
-    if (!list.length) list = await tiktokSearch(name, notes);
+    const en = await englishName(name);
+    const words = [...new Set([en, name].filter(Boolean))];
+    // المصادر بالترتيب، ولا ننتقل للتالي إلا إذا لم ينجح ما قبله
+    const sources = [
+        () => tiktokSearch(`${name} صوت`, notes),
+        ...words.map((w) => () => tiktokSearch(w, notes)),
+        ...words.map((w) => () => hashtagSearch(w, notes)),
+        ...words.map((w) => () => shortsSearch(w, notes))
+    ];
     // الأولوية: العنوان المطابق للاسم ثم المقطع القصير
-    const match = (v) => (v.title.toLowerCase().includes(name.toLowerCase()) ? 1 : 0);
+    const match = (v) => (words.some((w) => v.title.toLowerCase().includes(w.toLowerCase())) ? 1 : 0);
     const short = (v) => (v.duration && v.duration <= 15 ? 1 : 0);
-    list.sort((a, b) => (match(b) - match(a)) || (short(b) - short(a)));
+    const tried = new Set();
 
     let found = null;
-    for (const v of list.slice(0, 4)) {
-        const input = path.join(os.tmpdir(), `snd_s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-        try {
-            const video = await getEditBuf(v, notes);
-            if (!video) continue;
-            fs.writeFileSync(input, video);
-            const { seconds, hasAudio } = await probe(input);
-            if (!hasAudio) continue;
-            const audio = await extractAudio(input);
-            const sticker = await videoSticker(video, MAX_STICKER);
-            if (!sticker.includes('ANMF')) continue; // بلا حركة
-            found = { sticker, audio, mimetype: 'audio/ogg; codecs=opus', seconds: Math.max(1, Math.round(Math.min(seconds, MAX_SEC))) };
-            break;
-        } catch (e) { notes.push(String(e?.message || e).slice(0, 120)); }
-        finally { fs.rmSync(input, { force: true }); }
+    for (const source of sources) {
+        let list = [];
+        try { list = await source(); } catch (e) { notes.push(String(e?.message || e).slice(0, 120)); }
+        list = list.filter((v) => v.id && !tried.has(v.id));
+        list.sort((a, b) => (match(b) - match(a)) || (short(b) - short(a)));
+        for (const v of list.slice(0, 4)) {
+            tried.add(v.id);
+            const input = path.join(os.tmpdir(), `snd_s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+            try {
+                const video = await getEditBuf(v, notes);
+                if (!video) continue;
+                fs.writeFileSync(input, video);
+                const { seconds, hasAudio } = await probe(input);
+                if (!hasAudio) continue;
+                const audio = await extractAudio(input);
+                const sticker = await videoSticker(video, MAX_STICKER);
+                if (!sticker.includes('ANMF')) continue; // بلا حركة
+                found = { sticker, audio, mimetype: 'audio/ogg; codecs=opus', seconds: Math.max(1, Math.round(Math.min(seconds, MAX_SEC))) };
+                break;
+            } catch (e) { notes.push(String(e?.message || e).slice(0, 120)); }
+            finally { fs.rmSync(input, { force: true }); }
+        }
+        if (found) break;
     }
 
     if (!found) {
