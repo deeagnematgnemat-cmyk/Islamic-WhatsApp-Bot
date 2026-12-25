@@ -1034,7 +1034,31 @@ async function toAnimSticker(buf) {
             .toBuffer();
         if (isValidAnimSticker(out)) return out;
     }
-    return null;
+    return await shrinkAnimSticker(sharp, buf);
+}
+
+// الملف الطويل أو الثقيل: يُقص إلى أقل من 10 ثوانٍ وتُخفض الإطارات والدقة حتى يصبح ضمن حدود واتساب
+async function shrinkAnimSticker(sharp, buf) {
+    const id = uid();
+    const inp = path.join(TMP, `in_${id}.gif`), out = path.join(TMP, `out_${id}.webp`);
+    const bundled = await import('ffmpeg-static').then((m) => m.default).catch(() => null);
+    const bins = [...new Set([FFMPEG, bundled].filter(Boolean))];
+    try {
+        // ffmpeg لا يقرأ WebP المتحرك، لذلك نمرره له بصيغة GIF
+        fs.writeFileSync(inp, await sharp(buf, { animated: true }).gif().toBuffer());
+        for (const [fps, quality, side] of [[15, 60, 512], [12, 45, 384], [10, 30, 320], [8, 20, 256], [8, 8, 192]]) {
+            const vf = `fps=${fps},scale=${side}:${side}:force_original_aspect_ratio=decrease,scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`;
+            const args = ['-y', '-v', 'error', '-i', inp, '-t', '9.8', '-an', '-vf', vf, '-c:v', 'libwebp', '-q:v', String(quality), '-loop', '0', out];
+            let done = false, last;
+            for (const bin of bins) {
+                try { await run(bin, args, 90000); done = true; break; } catch (e) { last = e; }
+            }
+            if (!done) throw last;
+            const st = fs.readFileSync(out);
+            if (isValidAnimSticker(st)) return st;
+        }
+        return null;
+    } finally { rm(inp, out); }
 }
 
 // ملصق فيديو من تيليجرام (WEBM) إلى WebP متحرك مع الشفافية
