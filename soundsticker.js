@@ -200,6 +200,7 @@ export async function cmdSoundPack(c, { makeSticker, translate, busy }) {
 }
 
 // .بحث_صوتي <اسم> : ملصق واحد له صوت للشخصية يُرسل مباشرة
+const SEARCH_LIMIT_MS = 100000;   // بعدها يصل رد بالفشل بدل الصمت
 const within = (promise, ms) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('TIMEOUT')), ms);
     Promise.resolve(promise).then(resolve, reject).finally(() => clearTimeout(timer));
