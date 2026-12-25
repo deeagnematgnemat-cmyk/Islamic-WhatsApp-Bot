@@ -21,6 +21,7 @@ const LIST_FILE = './subbots.json';
 const PAIR_TIMEOUT_MS = 3 * 60 * 1000; // مهلة إدخال الكود: 3 دقائق
 
 let startBotFn = null;
+let isStoppedFn = () => false;
 const subs = new Map(); // الرقم -> بيانات البوت الفرعي
 
 // ----- إعدادات كل بوت منصّب (الوضع + المشرفون) تُحفظ في ملف مستقل
@@ -133,7 +134,7 @@ function autoReact(sock) {
         const emoji = settingsStore[ownerOf(sock)]?.react;
         if (!emoji) return;
         for (const m of messages) {
-            if (!m.key?.fromMe || !m.message || m.message.reactionMessage || m.message.protocolMessage) continue;
+            if (isStoppedFn(m.key?.remoteJid) || !m.key?.fromMe || !m.message || m.message.reactionMessage || m.message.protocolMessage) continue;
             sock.sendMessage(m.key.remoteJid, { react: { text: emoji, key: m.key } }).catch(() => {});
         }
     });
@@ -244,8 +245,9 @@ export function getSubBotSocks() {
 }
 
 // تُستدعى مرة واحدة من index.js بعد تشغيل البوت الرئيسي: تعيد تشغيل البوتات المحفوظة
-export function initSubBots(startBot) {
+export function initSubBots(startBot, isStopped) {
     startBotFn = startBot;
+    if (isStopped) isStoppedFn = isStopped;
     readList().forEach((number, i) => {
         if (!fs.existsSync(path.join(SESSIONS_DIR, number, 'creds.json'))) return;
         setTimeout(() => { if (!subs.has(number)) launch(number); }, 10000 + i * 5000);
