@@ -528,6 +528,7 @@ validCommands.push(...islamicCommandNames);
 validCommands.push(...animeCommandNames);
 validCommands.push(...extrasCommandNames);
 validCommands.push(...botRadarCommandNames);
+validCommands.push('تفاعل_فرعي');
 validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتراضي');
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
 validCommands.push('قوانين', 'ضبط_قوانين', 'منشن_المشرفين', 'حظر_اكواد', 'سماح_اكواد', 'غير_المتفاعلين', 'طرد_غير_المتفاعلين', 'قفل_مؤقت', 'جدولة_قفل');
