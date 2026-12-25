@@ -1,5 +1,6 @@
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 import * as BaileysNs from '@whiskeysockets/baileys';
+import { gifMedia } from './gifform.js';
 import pino from 'pino';
 import { Sticker, StickerTypes } from 'wa-sticker-formatter';
 import axios from 'axios';
@@ -1208,9 +1209,9 @@ async function handleGroupFunCommand({ sock, msg, from, sender, cmd, trimmedBody
         const pp = await getUserProfilePic(sock, target);
         try {
             const buf = await gfBuildCard(pp, { level: lvl, pos, pct, xpText: `${gfN(xp)} / ${gfN(next)} XP`, points: gfN(points), msgs: gfN(totalMsgs), warns });
-            await sendBotMessage(sock, from, { image: buf, caption, mentions: [target] });
+            await sendBotMessage(sock, from, { ...(await gifMedia(buf)), caption, mentions: [target] });
         } catch (e) {
-            try { await sendBotMessage(sock, from, { image: { url: pp }, caption, mentions: [target] }); }
+            try { await sendBotMessage(sock, from, { ...(await gifMedia({ url: pp })), caption, mentions: [target] }); }
             catch (e2) { await reply(caption, [target]); }
         }
         return true;
@@ -1771,7 +1772,7 @@ if (action === 'add' && settings.welcome) {
 *『𝑽. 𝑳. 𝑫 ⊰🗡⊱ 𝑬𝑵𝑮𝑳𝑨𝑵𝑫』*`;
 
         try {
-            await sendBotMessage(sock, id, { image: { url: userPp }, caption: goodbyeMsg, mentions: [user] });
+            await sendBotMessage(sock, id, { ...(await gifMedia({ url: userPp })), caption: goodbyeMsg, mentions: [user] });
         } catch (err) {
             await sendBotMessage(sock, id, { text: goodbyeMsg, mentions: [user] });
         }
@@ -2714,7 +2715,7 @@ if (cmd.replace(/@\d+/g, '').trim() === 'زواج') {
         if (mm?.file && fs.existsSync(mm.file)) {
             try {
                 const data = fs.readFileSync(mm.file);
-                const payload = mm.type === 'video' ? { video: data, caption: marriageText, mentions: [groom, bride] } : { image: data, caption: marriageText, mentions: [groom, bride] };
+                const payload = mm.type === 'video' ? { video: data, caption: marriageText, mentions: [groom, bride] } : { ...(await gifMedia(data)), caption: marriageText, mentions: [groom, bride] };
                 return await sendBotMessage(sock, from, payload);
             } catch (e) { console.error('تعذر إرسال ميديا الزواج:', e?.message || e); }
         }
@@ -2920,7 +2921,7 @@ if (cmdBase === 'توب_التفاعل') {
         });
         text += `*❐═━━━═╊⊰ 🍷 ⊱╉═━━━═❐*`;
         const userPp = await getUserProfilePic(sock, sender);
-        try { await sendBotMessage(sock, from, { image: { url: userPp }, caption: text, mentions }); } catch (e) { await sendBotMessage(sock, from, { text, mentions }); }
+        try { await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: text, mentions }); } catch (e) { await sendBotMessage(sock, from, { text, mentions }); }
         return;
     } catch (e) { return sendBotMessage(sock, from, { text: `❌ تعذر جلب توب التفاعل.` }); }
 }
@@ -3289,7 +3290,7 @@ if (cmdBase === 'توب_نقاط' || cmdBase === 'الاغنياء' || cmdBase =
         });    
         topText += `❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
         const userPp = await getUserProfilePic(sock, sender);    
-        try { await sendBotMessage(sock, from, { image: { url: userPp }, caption: topText, mentions }); } catch (e) { await sendBotMessage(sock, from, { text: topText, mentions }); }    
+        try { await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: topText, mentions }); } catch (e) { await sendBotMessage(sock, from, { text: topText, mentions }); }    
         return;    
     } catch (e) { return sendBotMessage(sock, from, { text: '❌ تعذر جلب توب النقاط.' }); }
 }    
@@ -3525,7 +3526,7 @@ if (cmdBase === '1') {
 𝑷𝑹𝑶𝑻𝑬𝑪𝑻𝑰𝑶𝑵`;
 try { 
     try {
-        if (!(await sendSectionWithButtons(sock, from, text1, userPp, sender, [protectionButton({ ...settings, antiForward: settings.antiForward !== false, antiSpam: settings.antiSpam !== false, antiStickerSpam: settings.antiStickerSpam !== false })]))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: text1, mentions: [sender] }); 
+        if (!(await sendSectionWithButtons(sock, from, text1, userPp, sender, [protectionButton({ ...settings, antiForward: settings.antiForward !== false, antiSpam: settings.antiSpam !== false, antiStickerSpam: settings.antiStickerSpam !== false })]))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: text1, mentions: [sender] }); 
     } catch (err) {
         await sendBotMessage(sock, from, { text: text1, mentions: [sender] });
     }
@@ -3582,7 +3583,7 @@ if (cmdBase === '2' || cmd === 'الترفيه' || cmd === 'العاب' || cmd =
 const userPp = await getUserProfilePic(sock, sender);
 try { 
     try {
-        if (!(await sendSectionWithButtons(sock, from, entAndGamesText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: entAndGamesText, mentions: [sender] }); 
+        if (!(await sendSectionWithButtons(sock, from, entAndGamesText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: entAndGamesText, mentions: [sender] }); 
     } catch (err) {
         await sendBotMessage(sock, from, { text: entAndGamesText, mentions: [sender] });
     }
@@ -3608,7 +3609,7 @@ if (cmdBase === '3' || cmd === 'bank' || cmd === 'البنك' || cmd === 'الن
 const userPp = await getUserProfilePic(sock, sender);
 try { 
     try {
-        if (!(await sendSectionWithButtons(sock, from, bankMenuText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: bankMenuText, mentions: [sender] }); 
+        if (!(await sendSectionWithButtons(sock, from, bankMenuText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: bankMenuText, mentions: [sender] }); 
     } catch (err) {
         await sendBotMessage(sock, from, { text: bankMenuText, mentions: [sender] });
     }
@@ -3659,7 +3660,7 @@ if (cmdBase === '4') {
     const userPp = await getUserProfilePic(sock, sender);
     try { 
         try {
-            if (!(await sendSectionWithButtons(sock, from, islamText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: islamText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, islamText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: islamText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: islamText, mentions: [sender] });
         }
@@ -3688,7 +3689,7 @@ if (cmdBase === '5') {
     const userPp = await getUserProfilePic(sock, sender);
     try { 
         try {
-            if (!(await sendSectionWithButtons(sock, from, funText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: funText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, funText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: funText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: funText, mentions: [sender] });
         }
@@ -3736,7 +3737,7 @@ if (cmdBase === '6') {
     const userPp = await getUserProfilePic(sock, sender);
     try { 
         try {
-            if (!(await sendSectionWithButtons(sock, from, groupExtText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: groupExtText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, groupExtText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: groupExtText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: groupExtText, mentions: [sender] });
         }
@@ -3787,7 +3788,7 @@ if (cmdBase === '7' || cmd === 'المطور' || cmd === 'مطور') {
     try { 
         try {
             const devPp = await getUserProfilePic(sock, sender);
-            if (!(await sendSectionWithButtons(sock, from, devMenuText, devPp, sender))) await sendBotMessage(sock, from, { image: { url: devPp }, caption: devMenuText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, devMenuText, devPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: devPp })), caption: devMenuText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: devMenuText, mentions: [sender] });
         }
@@ -3853,7 +3854,7 @@ if (cmdBase === '8' || cmd === 'الادارة' || cmd === 'الاداره') {
     const userPp = await getUserProfilePic(sock, sender);
     try { 
         try {
-            if (!(await sendSectionWithButtons(sock, from, adminMenuText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: adminMenuText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, adminMenuText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: adminMenuText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: adminMenuText, mentions: [sender] });
         }
@@ -3883,7 +3884,7 @@ if (cmdBase === '9' || cmd === 'الكاشف') {
     const userPp = await getUserProfilePic(sock, sender);    
     try { 
         try {
-            if (!(await sendSectionWithButtons(sock, from, detectorMenuText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: detectorMenuText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, detectorMenuText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: detectorMenuText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: detectorMenuText, mentions: [sender] });
         }
@@ -3911,7 +3912,7 @@ if (cmdBase === '10' || cmd === 'اللقب' || cmd === 'الالقب') {
     const userPp = await getUserProfilePic(sock, sender);
     try { 
         try {
-            if (!(await sendSectionWithButtons(sock, from, titleMenuText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: titleMenuText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, titleMenuText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: titleMenuText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: titleMenuText, mentions: [sender] });
         }
@@ -3935,7 +3936,7 @@ if (cmdBase === '11') {
     const userPp = await getUserProfilePic(sock, sender);
     try { 
         try {
-            if (!(await sendSectionWithButtons(sock, from, stickerMenuText, userPp, sender))) await sendBotMessage(sock, from, { image: { url: userPp }, caption: stickerMenuText, mentions: [sender] }); 
+            if (!(await sendSectionWithButtons(sock, from, stickerMenuText, userPp, sender))) await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: stickerMenuText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: stickerMenuText, mentions: [sender] });
         }
@@ -3950,7 +3951,7 @@ if (cmdBase === 'بنك' || cmd === 'حسابي') {
     const accText = `💳 *كَـشْـفُ الحِـسَـابِ:* \n> رصيدك: *${userPoints[sender]} نقطة*`;    
     try { 
         try {
-            await sendBotMessage(sock, from, { image: { url: userPp }, caption: accText, mentions: [sender] }); 
+            await sendBotMessage(sock, from, { ...(await gifMedia({ url: userPp })), caption: accText, mentions: [sender] }); 
         } catch (err) {
             await sendBotMessage(sock, from, { text: accText, mentions: [sender] });
         }
