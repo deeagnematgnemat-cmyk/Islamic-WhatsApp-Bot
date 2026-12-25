@@ -1,5 +1,6 @@
 // ============ anime.js : ألعاب وفعاليات الأنمي (مافيا، برا السالفة، مسابقات، صور...) ============
 import { QUIZ, EMOJI_PUZZLES, CHARACTERS, BARA_WORDS } from './animeData.js';
+import { gifMedia } from './gifform.js';
 import { cropAnimeEyes, loadCascade } from './animeface.js';
 import { findImageUrls, gtranslate } from './features.js';
 import { sendImageWithQuickReply, sendSelectList } from './menu.js';
@@ -339,7 +340,7 @@ async function pixelate(buf, blocks) {
 async function sendImages(g, bufs, caption) {
     // صورة واحدة فقط وبدون زر
     if (!bufs.length) return;
-    await g.sock.sendMessage(g.from, { image: bufs[0], caption }).catch(() => null);
+    await g.sock.sendMessage(g.from, { ...(await gifMedia(bufs[0])), caption }).catch(() => null);
 }
 // منشن حقيقي: نفس رقم/معرّف المرسل (بدون رقم الجهاز) حتى يظهر المنشن قابلاً للضغط
 const realJid = (j) => { const [u, d] = String(j || '').split('@'); return u.split(':')[0] + '@' + (d || 's.whatsapp.net'); };
@@ -361,7 +362,7 @@ async function realMentionJid(ctx) {
 async function sendAnswerForm(g, text, image, mentions = [], withButton = true) {
     const ments = mentions.map(realJid);
     if (withButton && await sendImageWithQuickReply(g.sock, g.from, image || null, text, 'التالي', g.nextCmd, ments)) return;
-    if (image) await g.sock.sendMessage(g.from, { image, caption: text, mentions: ments }).catch(() => null);
+    if (image) await g.sock.sendMessage(g.from, { ...(await gifMedia(image)), caption: text, mentions: ments }).catch(() => null);
     else await g.sock.sendMessage(g.from, { text, mentions: ments }).catch(() => null);
 }
 
