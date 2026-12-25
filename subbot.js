@@ -125,6 +125,19 @@ function applyBrand(sock) {
     };
 }
 
+// .تفاعل_فرعي : تفاعل تلقائي على رسائل صاحب البوت المنصّب (رسائل البوت نفسه تصل بنوع append فلا يتفاعل عليها)
+function autoReact(sock) {
+    sock.ev.on('messages.upsert', ({ messages, type }) => {
+        if (type !== 'notify') return;
+        const emoji = settingsStore[ownerOf(sock)]?.react;
+        if (!emoji) return;
+        for (const m of messages) {
+            if (!m.key?.fromMe || !m.message || m.message.reactionMessage || m.message.protocolMessage) continue;
+            sock.sendMessage(m.key.remoteJid, { react: { text: emoji, key: m.key } }).catch(() => {});
+        }
+    });
+}
+
 // تُستدعى من index.js: صورة/فيديو استمارة .بوت الخاص بالبوت المنصّب (null إذا لم يحدد صاحبه شيئاً أو كان البوت الرئيسي)
 export function getSubBotMedia(sock) {
     try {
@@ -155,7 +168,7 @@ function launch(number, opts = {}) {
         // يستدعيها startBot كل مرة ينشئ فيها اتصالاً
         onSock(sock) {
             entry.sock = sock;
-            applyBrand(sock);
+            applyBrand(sock); autoReact(sock);
             sock.ev.on('connection.update', ({ connection }) => {
                 if (connection === 'open' && !entry.connected) {
                     entry.connected = true;
@@ -279,6 +292,7 @@ const SECTION16_TEXT =
 ❖ 𝟎𝟑 ┊ تخصيص البوت
 ◦ ✏️ .اسم_البوت <الاسم>
 ◦ 🖼️ .صورة_البوت
+◦ 💫 .تفاعل_فرعي <إيموجي> تفعيل / ايقاف
 
 ملاحظات:
 • أوامر هذا القسم تعمل من داخل بوتك المنصّب فقط.
@@ -289,7 +303,7 @@ const SECTION16_TEXT =
 ┈┈┈┈┈┈┈┈┈
 𝑺𝑼𝑩 𝑩𝑶𝑻`;
 
-const SUB_ONLY = ['حالة_بوتي', 'حذف_بوتي', 'مشرف_بوتي', 'اسم_البوت', 'صورة_البوت'];
+const SUB_ONLY = ['حالة_بوتي', 'حذف_بوتي', 'مشرف_بوتي', 'اسم_البوت', 'صورة_البوت', 'تفاعل_فرعي'];
 const SUB_OVERRIDE = ['وضع_خاص', 'وضع_عام', 'اعادة_تشغيل'];   // موجودة أصلاً للبوت الرئيسي: نعترضها داخل البوت المنصّب فقط
 
 // أوامر قسم «الفرعي». ترجع true إذا عالجت الأمر
@@ -331,6 +345,21 @@ async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
     }
 
     if (!isOwner) { await reply('❌ هذا الأمر لصاحب البوت والمطور فقط.'); return true; }
+
+    if (cmdBase === 'تفاعل_فرعي') {
+        const raw = msg.message?.conversation || msg.message?.extendedTextMessage?.text || '';
+        const words = raw.trim().split(/\s+/).slice(1);
+        if (words.some((w) => /^(ايقاف|إيقاف|توقيف)$/.test(w))) {
+            delete st.react; saveSettings();
+            await reply('✅ تم إيقاف التفاعل التلقائي.');
+            return true;
+        }
+        const emoji = words.find((w) => /\p{Extended_Pictographic}/u.test(w));
+        if (!emoji || !words.includes('تفعيل')) { await reply('📌 الاستخدام: `.تفاعل_فرعي ❤️ تفعيل` أو `.تفاعل_فرعي ايقاف`'); return true; }
+        st.react = emoji; saveSettings();
+        await reply(`✅ تم تفعيل التفاعل التلقائي على رسائلك بـ ${emoji}`);
+        return true;
+    }
 
     if (cmdBase === 'وضع_خاص') {
         st.mode = 'private'; saveSettings();
