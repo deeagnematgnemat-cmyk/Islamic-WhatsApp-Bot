@@ -1,5 +1,6 @@
 // ============ features.js : الملصقات + التنزيل + الذكاء الاصطناعي ============
 import fs from 'fs';
+import { gifMedia } from './gifform.js';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
@@ -1815,7 +1816,7 @@ async function sendSection(c, text) {
     let pp;
     try { pp = await c.getUserProfilePic(c.sock, c.sender); } catch (e) {}
     if (await sendSectionWithButtons(c.sock, c.from, text, pp, c.sender)) return;
-    try { await c.sock.sendMessage(c.from, { image: { url: pp }, caption: text, mentions: [c.sender] }); }
+    try { await c.sock.sendMessage(c.from, { ...(await gifMedia({ url: pp })), caption: text, mentions: [c.sender] }); }
     catch (e) { await c.sock.sendMessage(c.from, { text, mentions: [c.sender] }); }
 }
 
