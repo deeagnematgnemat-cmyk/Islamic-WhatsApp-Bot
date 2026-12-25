@@ -491,6 +491,9 @@ try { subBotsPausedUntil = Number(JSON.parse(fs.readFileSync(SUBBOTS_PAUSE_FILE,
 function saveSubBotsPause() { try { fs.writeFileSync(SUBBOTS_PAUSE_FILE, JSON.stringify({ until: subBotsPausedUntil })); } catch (e) {} }
 function subBotsPaused() { return subBotsPausedUntil > Date.now(); }
 const stoppedSubBotGroups = new Set(); // المجموعات التي أُوقفت فيها البوتات المنصّبة فقط
+const STOPPED_GROUPS_FILE = './subbots_stopped_groups.json';
+try { for (const g of JSON.parse(fs.readFileSync(STOPPED_GROUPS_FILE, 'utf8'))) stoppedSubBotGroups.add(g); } catch (e) {}
+function saveStoppedGroups() { try { fs.writeFileSync(STOPPED_GROUPS_FILE, JSON.stringify([...stoppedSubBotGroups])); } catch (e) {} }
 
 let commandReactionEnabled = true;
 let commandReactionEmoji = '⚡';
@@ -920,6 +923,7 @@ function setupGroupAutomation(sock) {
         try {
             const { id, action } = anu;
             if (sock.isSubBot && subBotsPaused()) return;
+            if (sock.isSubBot && stoppedSubBotGroups.has(id)) return;
             if (action !== 'add') return;
             ensureTrack(id);
             if (!groupExtra.joined[id]) groupExtra.joined[id] = {};
@@ -955,7 +959,7 @@ function setupGroupAutomation(sock) {
             if (!myId) return;
             const now = Date.now();
             for (const [gid, e] of Object.entries(groupExtra.tempLocks)) {
-                if (e.botId !== myId || e.unlockAt > now) continue;
+                if (e.botId !== myId || e.unlockAt > now || (sock.isSubBot && stoppedSubBotGroups.has(gid))) continue;
                 try {
                     await sock.groupSettingUpdate(gid, 'not_announcement');
                     delete groupExtra.tempLocks[gid]; saveGroupExtra();
@@ -968,7 +972,7 @@ function setupGroupAutomation(sock) {
             }
             const nowMin = ammanMinutesNow();
             for (const [gid, s] of Object.entries(groupExtra.schedules)) {
-                if (s.botId !== myId) continue;
+                if (s.botId !== myId || (sock.isSubBot && stoppedSubBotGroups.has(gid))) continue;
                 const due = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return ((nowMin - (h * 60 + m) + 1440) % 1440) < 10; };
                 if (due(s.lock) && now - (s.lastLock || 0) > 20 * 3600000) {
                     s.lastLock = now; saveGroupExtra();
@@ -1286,7 +1290,7 @@ async function gfTick(sock) {
         const today = gfToday();
         for (const [gid, members] of Object.entries(groupFun.births)) {
             for (const [jid, e] of Object.entries(members)) {
-                if (e.botId !== myId || e.last === today.key) continue;
+                if (e.botId !== myId || e.last === today.key || (sock.isSubBot && stoppedSubBotGroups.has(gid))) continue;
                 const isToday = e.m === today.m && (e.d === today.d || (e.d === 29 && e.m === 2 && !gfLeap(today.y) && today.d === 28));
                 if (!isToday) continue;
                 e.last = today.key; saveGroupFun();
@@ -1296,7 +1300,7 @@ async function gfTick(sock) {
         }
     }
     // كبسولات الزمن
-    const due = groupFun.capsules.filter((c) => c.botId === myId && c.at <= now);
+    const due = groupFun.capsules.filter((c) => c.botId === myId && c.at <= now && !(sock.isSubBot && stoppedSubBotGroups.has(c.g)));
     for (const c of due) {
         groupFun.capsules = groupFun.capsules.filter((x) => x !== c); saveGroupFun();
         const daysAgo = Math.max(1, Math.round((now - c.created) / 86400000));
@@ -1304,7 +1308,7 @@ async function gfTick(sock) {
     }
     // المزادات
     for (const [gid, a] of Object.entries(gfAuctions)) {
-        if (a.botId !== myId || a.endsAt > now) continue;
+        if (a.botId !== myId || a.endsAt > now || (sock.isSubBot && stoppedSubBotGroups.has(gid))) continue;
         delete gfAuctions[gid];
         if (!a.top) { try { await sendBotMessage(sock, gid, { text: `🔨 انتهى المزاد على لقب «${a.title}» بدون أي مزايدات.` }); } catch (err) {} continue; }
         if (!groupTitles[gid]) groupTitles[gid] = {};
@@ -1324,6 +1328,7 @@ function setupGroupFun(sock) {
                 const user = mm?.key?.participant;
                 if (!gid || !gid.endsWith('@g.us') || mm.key.fromMe || !mm.message || !user) continue;
                 if (mm.message.protocolMessage || mm.message.reactionMessage) continue;
+                if (sock.isSubBot && stoppedSubBotGroups.has(gid)) continue;
                 const mid = mm.key.id;
                 if (mid) { if (gfSeen.has(mid)) continue; gfSeen.add(mid); if (gfSeen.size > 1000) gfSeen.delete(gfSeen.values().next().value); }
                 const text = mm.message.conversation || mm.message.extendedTextMessage?.text || mm.message.imageMessage?.caption || mm.message.videoMessage?.caption || '';
@@ -1660,7 +1665,7 @@ sock.ev.on('creds.update', saveCreds);
 sock.isSubBot = !!subInfo;
 setupGroupAutomation(sock);
 setupGroupFun(sock);
-setupIslamicReminders(sock, sendBotMessage);
+setupIslamicReminders(sock, sendBotMessage, (gid) => sock.isSubBot && stoppedSubBotGroups.has(gid));
 setupWatchdog(sock);
 if (subInfo && subInfo.onSock) subInfo.onSock(sock);
 
@@ -1704,6 +1709,7 @@ sock.ev.on('group-participants.update', async (anu) => {
 try {
 const { id, action } = anu;
 if (sock.isSubBot && subBotsPaused()) return;
+if (sock.isSubBot && stoppedSubBotGroups.has(id)) return;
 const participants = (anu.participants || []).map((p) => (typeof p === 'string' ? p : (p?.id || p?.phoneNumber || ''))).filter(Boolean);
 const settings = getGroupSetting(id);
 
@@ -1939,7 +1945,7 @@ if (isGroup && !isFromMe) {
                          (msg.message.botInvokeMessage || msg.message.templateButtonReplyMessage || msg.message.interactiveResponseMessage) ||    
                          (body.startsWith('!') || body.startsWith('#') || body.startsWith('/') || body.startsWith('.') && !isValidCmd(normalizeGroupFunCmd(body.substring(1).toLowerCase().trim().replace(/[أإآا]/g, 'ا')).split(' ')[0]));    
             
-        if (isBotMsg) {    
+        if (isBotMsg && !(isSenderDev && /^\.تشغيل[ _]البوت$/.test(lowerBody))) {    
             try {    
                 await sock.sendMessage(from, { delete: msg.key });    
                 return;    
@@ -2113,7 +2119,7 @@ cmd = normalizeGroupExtraCmd(cmd);
 cmd = normalizeGroupFunCmd(cmd);
 cmd = normalizeIslamicCmd(cmd);
 cmd = cmd.replace(/^صورة[ _](ال|لل)ترحيب(?:[ _](افتراضي))?$/, (m, a, d) => d ? 'صورة_للترحيب_افتراضي' : 'صورة_الترحيب');
-const CMD_FIXES = { 'مكافاة': 'مكافأة', 'الالقاب': 'قائمة_الالقاب', 'حظر رابط': 'حظر_رابط', 'سماح رابط': 'سماح_رابط', 'حظر شتم': 'حظر_شتم', 'سماح شتم': 'سماح_شتم', 'حظر جهات': 'حظر_جهات', 'سماح جهات': 'سماح_جهات', 'حظر_جهات_الاتصال': 'حظر_جهات', 'سماح_جهات_الاتصال': 'سماح_جهات', 'ايقاف البوت': 'ايقاف_البوت', 'تفعيل البوت': 'تفعيل_البوت' };
+const CMD_FIXES = { 'مكافاة': 'مكافأة', 'الالقاب': 'قائمة_الالقاب', 'حظر رابط': 'حظر_رابط', 'سماح رابط': 'سماح_رابط', 'حظر شتم': 'حظر_شتم', 'سماح شتم': 'سماح_شتم', 'حظر جهات': 'حظر_جهات', 'سماح جهات': 'سماح_جهات', 'حظر_جهات_الاتصال': 'حظر_جهات', 'سماح_جهات_الاتصال': 'سماح_جهات', 'ايقاف البوت': 'ايقاف_البوت', 'تفعيل البوت': 'تفعيل_البوت', 'تشغيل البوت': 'تفعيل_البوت', 'تشغيل_البوت': 'تفعيل_البوت' };
 if (Object.hasOwn(CMD_FIXES, cmd)) cmd = CMD_FIXES[cmd];
 let cmdBase = /^تغيير_(ترحيب|توديع)\n/.test(cmd) ? cmd.split('\n')[0] : cmd.split(' ')[0];    
 if (/^خفي\s/.test(cmd)) cmdBase = 'خفي';
@@ -3119,13 +3125,15 @@ if (cmdBase === 'سجل_البوت') {
 
 if (cmdBase === 'ايقاف_البوت' || cmdBase === 'إيقاف_البوت' || cmdBase === 'إيقاف البوت') {
     if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
-    stoppedSubBotGroups.add(from);
+    if (sock.isSubBot) return;
+    stoppedSubBotGroups.add(from); saveStoppedGroups();
     return sendBotMessage(sock, from, { text: `🟢 تم إيقاف جميع البوتات المنصّبة في هذه المجموعة فقط.` });
 }
 
 if (cmdBase === 'تفعيل_البوت' || cmdBase === 'تفعيل البوت') {
     if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
-    stoppedSubBotGroups.delete(from);
+    if (sock.isSubBot) return;
+    stoppedSubBotGroups.delete(from); saveStoppedGroups();
     return sendBotMessage(sock, from, { text: `🟢 تم إعادة تشغيل جميع البوتات المنصّبة في هذه المجموعة.` });
 }
 
@@ -3987,4 +3995,4 @@ sock.ev.on('messages.upsert', (m) => {
 }
 
 runBot();
-initSubBots(runBot);
+initSubBots(runBot, (gid) => stoppedSubBotGroups.has(gid));
