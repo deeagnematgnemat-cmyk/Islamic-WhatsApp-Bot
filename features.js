@@ -1179,8 +1179,8 @@ async function aiRestore(buf) {
     });
     if (!res.ok) throw new Error('Replicate HTTP ' + res.status);
     let p = await res.json();
-    for (let i = 0; i < 60 && ['starting', 'processing'].includes(p.status); i++) {
-        await new Promise((r) => setTimeout(r, 3000));
+    for (let i = 0; i < 180 && ['starting', 'processing'].includes(p.status); i++) {
+        await new Promise((r) => setTimeout(r, 1000));
         res = await fetch(p.urls.get, { headers: auth, signal: AbortSignal.timeout(15000) });
         if (!res.ok) throw new Error('Replicate HTTP ' + res.status);
         p = await res.json();
@@ -1202,28 +1202,42 @@ async function enhanceImage(buf, mode) {
             return { out: r.data, ow: turned ? m.height : m.width, oh: turned ? m.width : m.height, W: r.info.width, H: r.info.height };
         } catch (e) { logErr('تحسين-ذكاء', e); }   // عند الفشل نكمل بالتحسين العادي
     }
-    let cur = await sharp(buf, { failOn: 'none' }).rotate().flatten({ background: '#ffffff' }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
-    let w = cur.info.width, h = cur.info.height, ch = cur.info.channels;
-    if (!w || !h) throw new Error('BAD_IMAGE');
-    const ow = w, oh = h;
-    let data = cur.data;
-    if (Math.max(w, h) < 1000) {      // صور صغيرة/ضعيفة: تخفيف التشويش وحبيبات الضغط قبل التكبير
-        const d = await sharp(data, { raw: { width: w, height: h, channels: ch } }).median(3).raw().toBuffer({ resolveWithObject: true });
-        data = d.data;
-    }
-    while (Math.max(w, h) < target) {   // تكبير تدريجي (حتى ×2 في كل خطوة) مع استعادة حدّة خفيفة بعد كل خطوة
-        const step = Math.min(2, target / Math.max(w, h));
-        const nw = Math.round(w * step), nh = Math.round(h * step);
-        const r = await sharp(data, { raw: { width: w, height: h, channels: ch } })
-            .resize(nw, nh, { kernel: 'lanczos3' }).sharpen({ sigma: 0.7, m1: 0.5, m2: 1.5 }).raw().toBuffer({ resolveWithObject: true });
-        data = r.data; w = r.info.width; h = r.info.height; ch = r.info.channels;
-    }
-    let p = sharp(data, { raw: { width: w, height: h, channels: ch } });
-    try { p = p.clahe({ width: Math.max(16, Math.round(w / 8)), height: Math.max(16, Math.round(h / 8)), maxSlope: 2 }); } catch (e) { /* نسخة sharp لا تدعمها */ }
-    const out = await p.modulate({ saturation: 1.08, brightness: 1.02 }).sharpen({ sigma: 1.0, m1: 0.8, m2: 2.0 }).jpeg({ quality: 95, chromaSubsampling: '4:4:4', mozjpeg: true }).toBuffer();
+    const src = await sharp(buf, { failOn: 'none' }).rotate().flatten({ background: '#ffffff' }).toColourspace('srgb').png({ compressionLevel: 0 }).toBuffer({ resolveWithObject: true });
+    const ow = src.info.width, oh = src.info.height;
+    if (!ow || !oh) throw new Error('BAD_IMAGE');
+    // تكبير بخطوة واحدة (أسرع) ثم إبراز واضح لتفاصيل الصورة
+    const size = Math.max(target, ow, oh);
+    const big = await sharp(src.data).resize(size, size, { fit: 'inside', kernel: 'lanczos3' })
+        .sharpen({ sigma: 2.2, m1: 0.8, m2: 3.0 }).raw().toBuffer({ resolveWithObject: true });
+    const { width: w, height: h, channels } = big.info;
+    const out = await sharp(big.data, { raw: { width: w, height: h, channels } })
+        .linear(1.08, -8).modulate({ saturation: 1.12 }).sharpen({ sigma: 1.0, m1: 1.0, m2: 2.5 })
+        .jpeg({ quality: 92, chromaSubsampling: '4:4:4' }).toBuffer();
     return { out, ow, oh, W: w, H: h };
 }
+// تحسين الفيديو: إزالة التشويش + تكبير + حدّة وألوان أوضح
+const ENH_VIDEO_SEC = 90;
+async function enhanceVideo(buf, long) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enhv_'));
+    const src = path.join(dir, 'in'), out = path.join(dir, 'out.mp4');
+    try {
+        fs.writeFileSync(src, buf);
+        const vf = `hqdn3d=1.5:1.5:6:6,scale=w='if(gte(iw,ih),max(iw,${long}),-2)':h='if(gte(iw,ih),-2,max(ih,${long}))':flags=lanczos,`
+            + 'unsharp=7:7:1.3:5:5:0.0,eq=contrast=1.08:saturation=1.15,scale=trunc(iw/2)*2:trunc(ih/2)*2';
+        await run(FFMPEG, ['-y', '-v', 'error', '-t', String(ENH_VIDEO_SEC), '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', vf,
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out], 280000);
+        return fs.readFileSync(out);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
 async function cmdEnhance(c) {
+    const t = getTarget(c, ['imageMessage', 'videoMessage', 'stickerMessage', 'documentMessage']);
+    if (t && (t.kind === 'videoMessage' || /^video\//.test(t.node.mimetype || ''))) {
+        if (Number(t.node.seconds || 0) > ENH_VIDEO_SEC) return c.reply(`⏱️ أقصى مدة لتحسين الفيديو ${ENH_VIDEO_SEC} ثانية.`);
+        const video = await enhanceVideo(await download(c, t), /4k|٤k|4ك/i.test(c.args) ? 1920 : 1280);
+        return await c.media({ video, mimetype: 'video/mp4', caption: '✨ تم تحسين الفيديو' });
+    }
     const buf = await getInputImage(c); if (!buf) return;
     const asFile = /ملف|file|doc/i.test(c.args);
     const mode = /4k|٤k|4ك/i.test(c.args) ? '4k' : 'hd';
