@@ -12,7 +12,8 @@ import * as BaileysNs from '@whiskeysockets/baileys';
 // ffmpeg-static نسخة مرفقة مع المشروع تُستعمل إذا لم يوجد ffmpeg صالح على السيرفر
 const BUNDLED_FFMPEG = await import('ffmpeg-static').then((m) => m.default).catch(() => null);
 const FFMPEGS = [...new Set([process.env.FFMPEG_PATH, fs.existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : null, 'ffmpeg', BUNDLED_FFMPEG].filter(Boolean))];
-const CLIP_SEC = 5;          // مدة الملصق الصوتي المصنوع من فيديو
+const MAX_SEC = 10;          // أقصى مدة للفيديو
+const MAX_STICKER = 500000;  // أقصى حجم للملصق المتحرك
 const lib = (name) => BaileysNs[name] || BaileysNs.default?.[name];
 const SOUNDS = new WeakMap(); // mediaKey للملصق -> audioMessage
 
@@ -68,41 +69,25 @@ async function ffmpeg(args) {
     throw last;
 }
 
-// صيغ الصوت التي يقبلها واتساب، نجربها بالترتيب
-const SOUND_FORMATS = [
-    { file: 'a.ogg', mimetype: 'audio/ogg; codecs=opus', args: ['-c:a', 'libopus', '-b:a', '48k', '-ar', '48000', '-ac', '1', '-f', 'ogg'] },
-    { file: 'b.ogg', mimetype: 'audio/ogg; codecs=opus', args: ['-c:a', 'opus', '-strict', '-2', '-b:a', '48k', '-ar', '48000', '-ac', '2', '-f', 'ogg'] },
-    { file: 'a.m4a', mimetype: 'audio/mp4', args: ['-c:a', 'aac', '-b:a', '64k', '-ar', '44100', '-ac', '1', '-f', 'mp4'] }
-];
+// المدة الحقيقية للفيديو ووجود مسار صوتي فيه (ffmpeg -i يطبع المعلومات ثم يخرج بخطأ، وهذا متوقع)
+async function probe(input) {
+    for (const bin of FFMPEGS) {
+        const info = await new Promise((resolve) => execFile(bin, ['-hide_banner', '-i', input], { timeout: 30000 }, (e, o, stderr) => resolve(String(stderr || ''))));
+        const d = info.match(/Duration: (\d+):(\d+):([\d.]+)/);
+        if (d) return { seconds: d[1] * 3600 + d[2] * 60 + Number(d[3]), hasAudio: /Stream #\S+.*?: Audio:/.test(info) };
+    }
+    throw new Error('تعذر قراءة الفيديو');
+}
 
-// يقص مقطعاً من الفيديو ويرجع (ملصقاً متحركاً + صوته) أو null إذا لم يكن فيه صوت
-async function buildClip(input, start, makeSticker, seconds = CLIP_SEC) {
+// الصوت الأصلي بصيغة Ogg/Opus التي يشغّلها واتساب، مع الحفاظ على توقيته بالنسبة للصورة
+async function extractAudio(input) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snd_'));
-    const video = path.join(dir, 'v.mp4');
+    const sound = path.join(dir, 'a.ogg');
+    const base = ['-i', input, '-t', String(MAX_SEC), '-vn', '-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0', '-b:a', '48k', '-ar', '48000', '-ac', '1', '-f', 'ogg'];
     try {
-        const cut = ['-ss', String(start), '-t', String(seconds), '-i', input];
-        let audio, mimetype;
-        for (const f of SOUND_FORMATS) {
-            const sound = path.join(dir, f.file);
-            try {
-                await ffmpeg([...cut, '-vn', '-map', '0:a:0', ...f.args, sound]);
-                const data = fs.readFileSync(sound);
-                if (data.length > 500) { audio = data; mimetype = f.mimetype; break; }
-            } catch (e) { console.error('[ملصق_صوتي] الصوت:', e?.message || e); }
-        }
-        if (!audio) return null;
-        const scale = 'fps=10,scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2';
-        try { await ffmpeg([...cut, '-an', '-vf', scale, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video]); }
-        catch (e) { await ffmpeg([...cut, '-an', '-vf', scale, '-c:v', 'mpeg4', '-pix_fmt', 'yuv420p', video]); }
-        const clip = fs.readFileSync(video);
-        let sticker = await makeSticker(clip, 40);
-        if (sticker.length > 1000000) sticker = await makeSticker(clip, 10);
-        // المقاطع الطويلة قد تتجاوز حجم الملصق المسموح: نقلل عدد الإطارات
-        if (sticker.length > 1000000) {
-            await ffmpeg([...cut, '-an', '-vf', scale.replace('fps=10', 'fps=5').replace(/512:512/, '384:384'), '-pix_fmt', 'yuv420p', video]);
-            sticker = await makeSticker(fs.readFileSync(video), 10);
-        }
-        return { sticker, audio, mimetype, seconds };
+        try { await ffmpeg([...base, '-c:a', 'libopus', sound]); }
+        catch (e) { await ffmpeg([...base, '-c:a', 'opus', '-strict', '-2', '-ac', '2', sound]); }
+        return fs.readFileSync(sound);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -121,14 +106,23 @@ async function sendSoundSticker(c, { sticker, audio, mimetype, seconds }, quoted
     await c.sock.relayMessage(c.from, full.message, { messageId: full.key.id });
 }
 
-export async function cmdSoundSticker(c, { getTarget, download, makeSticker }) {
+export async function cmdSoundSticker(c, { getTarget, download, videoSticker }) {
     const t = getTarget(c, ['videoMessage', 'documentMessage']);
     if (!t || (t.kind === 'documentMessage' && !/^video\//.test(t.node.mimetype || ''))) return c.reply('📌 أرسل فيديو مع الأمر، أو رد على فيديو بالأمر `.ملصق_صوتي`');
+    const tooLong = '⚠️ الفيديو أطول من 10 ثوانٍ. اقصّه ثم أعد المحاولة.';
+    if ((t.node.seconds || 0) > MAX_SEC) return c.reply(tooLong);
     const input = path.join(os.tmpdir(), `snd_in_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
     try {
-        fs.writeFileSync(input, await download(c, t));
-        const clip = await buildClip(input, 0, makeSticker, 10);
-        if (!clip) return c.reply('❌ تعذر استخراج الصوت، تأكد أن الفيديو فيه صوت.');
-        await sendSoundSticker(c, clip, c.msg);
+        const video = await download(c, t);
+        fs.writeFileSync(input, video);
+        const { seconds, hasAudio } = await probe(input);
+        if (seconds > MAX_SEC + 0.5) return await c.reply(tooLong); // هامش لكسور الثانية
+        if (!hasAudio) return await c.reply('🔇 هذا الفيديو لا يحتوي على صوت، لا يمكن تحويله إلى ملصق صوتي.');
+        const audio = await extractAudio(input);
+        const sticker = await videoSticker(video, MAX_STICKER);
+        await sendSoundSticker(c, { sticker, audio, mimetype: 'audio/ogg; codecs=opus', seconds: Math.max(1, Math.round(Math.min(seconds, MAX_SEC))) }, c.msg);
+    } catch (e) {
+        console.error('[ملصق_صوتي]', e?.message || e);
+        await c.reply('❌ تعذر تحويل الفيديو إلى ملصق صوتي. جرّب فيديو آخر أو أقصر.');
     } finally { fs.rmSync(input, { force: true }); }
 }
