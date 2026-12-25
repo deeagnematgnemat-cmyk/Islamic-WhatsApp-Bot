@@ -1,6 +1,6 @@
 // الملصقات الصوتية: .ملصق_صوتي و .بحث_صوتي
 // مكتبة Baileys الحالية لا تعرف هذا النوع بعد، لذلك نضيف حقوله يدوياً عند ترميز الرسالة.
-// البنية: Message.stickerMessage(26) → audioMessage(26) مع streamingSidecar، بدون أي غلاف
+// البنية: Message(134) → FutureProofMessage.message(1) → stickerMessage(26) → audioMessage(26) مع streamingSidecar
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -28,10 +28,14 @@ export function patchProto(proto = lib('proto')) {
         const audio = sticker?.mediaKey && SOUNDS.get(sticker.mediaKey);
         if (!audio) return original.call(this, message, writer);
         const w = original.call(this, { ...message, stickerMessage: null }, writer);
-        w.uint32((26 << 3) | 2).fork();
+        w.uint32((134 << 3) | 2).fork();   // غلاف الملصق الصوتي
+        w.uint32((1 << 3) | 2).fork();     // الرسالة داخل الغلاف
+        w.uint32((26 << 3) | 2).fork();    // stickerMessage
         proto.Message.StickerMessage.encode(sticker, w);
         w.uint32((24 << 3) | 0).uint32(0);
         w.uint32((26 << 3) | 2).bytes(proto.Message.AudioMessage.encode(audio).finish());
+        w.ldelim();
+        w.ldelim();
         w.ldelim();
         return w;
     };
@@ -110,6 +114,10 @@ async function sendSoundSticker(c, { sticker, audio, mimetype, seconds }, quoted
     const upload = c.sock.waUploadToServer;
     const { stickerMessage } = await lib('prepareWAMessageMedia')({ sticker, isAnimated: true, width: 512, height: 512 }, { upload });
     const { audioMessage } = await lib('prepareWAMessageMedia')({ audio, mimetype, ptt: false, seconds }, { upload });
+    try {
+        const sharp = (await import('sharp')).default;
+        stickerMessage.pngThumbnail = await sharp(sticker).resize(96, 96, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+    } catch (e) { console.error('[بحث_صوتي] المصغرة:', e?.message || e); }
     audioMessage.streamingSidecar = streamingSidecar(audio, Buffer.from(audioMessage.mediaKey));
     const full = lib('generateWAMessageFromContent')(c.from, { stickerMessage }, { userJid: c.sock.user.id, ...(quoted ? { quoted } : {}) });
     SOUNDS.set(full.message.stickerMessage.mediaKey, audioMessage);
@@ -191,27 +199,13 @@ export async function cmdSoundPack(c, { makeSticker, translate, busy }) {
     } finally { busy.delete(c.from); }
 }
 
-// .بحث_صوتي <اسم> : مقطع مربع بصوت للشخصية يُرسل مباشرة (فيديو عادي يدعمه واتساب رسمياً)
-const SEARCH_LIMIT_MS = 100000;   // بعدها يصل رد بالفشل بدل الصمت
+// .بحث_صوتي <اسم> : ملصق واحد له صوت للشخصية يُرسل مباشرة
 const within = (promise, ms) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('TIMEOUT')), ms);
     Promise.resolve(promise).then(resolve, reject).finally(() => clearTimeout(timer));
 });
 
-async function squareClip(buffer) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snd_one_'));
-    const input = path.join(dir, 'in.mp4'), out = path.join(dir, 'out.mp4');
-    try {
-        fs.writeFileSync(input, buffer);
-        const vf = 'scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=480:480:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24';
-        // ‎-map 0:a:0 إلزامي: المقطع الذي بلا صوت يُرفض ويُجرَّب غيره
-        await ffmpeg(['-t', '10', '-i', input, '-map', '0:v:0', '-map', '0:a:0', '-vf', vf,
-            '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-movflags', '+faststart', out]);
-        return fs.readFileSync(out);
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-}
-
-export async function cmdSoundSearch(c, { translate }) {
+export async function cmdSoundSearch(c, { makeSticker, translate }) {
     const name = c.args.replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) return c.reply('📌 اكتب اسم الشخصية بعد الأمر.\nمثال: `.بحث_صوتي ايرين`');
     const end = Date.now() + SEARCH_LIMIT_MS;
@@ -222,8 +216,14 @@ export async function cmdSoundSearch(c, { translate }) {
         try { keyword = (await step(translate(name, 'en'), 8000)).text.trim() || name; } catch (e) { log('الترجمة', e); }
     }
     const send = async (buffer) => {
-        const video = await squareClip(buffer);
-        await c.media({ video, mimetype: 'video/mp4' });
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snd_one_'));
+        try {
+            const input = path.join(dir, 'in.mp4');
+            fs.writeFileSync(input, buffer);
+            const clip = await buildClip(input, 0, makeSticker);
+            if (!clip) throw new Error('NO_AUDIO');   // مقطع بلا صوت: نجرّب غيره
+            await sendSoundSticker(c, clip, c.msg);
+        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     };
     const notes = [];
     // تيك توك أولاً لأنه أسرع، ثم يوتيوب
@@ -233,7 +233,7 @@ export async function cmdSoundSearch(c, { translate }) {
             if (Date.now() >= end) break;
             try {
                 const buf = await step(getEditBuf(v, notes), 30000);
-                if (buf) return await step(send(buf), 45000);
+                if (buf) return await step(send(buf), 60000);
             } catch (e) { log('تيك توك ' + v.id, e); }
         }
     } catch (e) { log('بحث تيك توك', e); }
@@ -246,5 +246,5 @@ export async function cmdSoundSearch(c, { translate }) {
         }
     } catch (e) { log('بحث يوتيوب', e); }
     if (notes.length) log('تفاصيل', notes.join(' | '));
-    await c.reply('❌ تعذر جلب المقطع الآن، حاول لاحقاً أو جرّب اسماً آخر.');
+    await c.reply('❌ تعذر جلب ملصق صوتي الآن، حاول لاحقاً أو جرّب اسماً آخر.');
 }
