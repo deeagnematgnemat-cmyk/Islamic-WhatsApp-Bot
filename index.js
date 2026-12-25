@@ -9,6 +9,7 @@ import path from 'path';
 import os from 'os';
 import http from 'http';
 import { handleWebsite } from './website.js';
+import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
 import { initSubBots, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks } from './subbot.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
@@ -526,6 +527,7 @@ validCommands.push(...toolsCommandNames);
 validCommands.push(...islamicCommandNames);
 validCommands.push(...animeCommandNames);
 validCommands.push(...extrasCommandNames);
+validCommands.push(...botRadarCommandNames);
 validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتراضي');
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
 validCommands.push('قوانين', 'ضبط_قوانين', 'منشن_المشرفين', 'حظر_اكواد', 'سماح_اكواد', 'غير_المتفاعلين', 'طرد_غير_المتفاعلين', 'قفل_مؤقت', 'جدولة_قفل');
@@ -1874,6 +1876,7 @@ async function enforceProtection(msg, from, sender) {
 const onUpsert = async (m) => {
 if (!['notify', 'append'].includes(m.type)) return;
 try { collectPackImages(sock, m.messages); } catch (e) {}
+try { trackBots(sock, m.messages); } catch (e) {}
 try { for (const mm of m.messages || []) trackDetect(sock, mm); } catch (e) {}
 
 const msg = m.messages[0];     
@@ -2130,6 +2133,9 @@ if (!isGroup && await handleAnimePrivate({ sock, msg, from, sender, isGroup, cmd
 if (!isGroup && cmdBase !== 'devinfo_form') {    
     return sendBotMessage(sock, from, { text: `❌ عذراً، هذا الأمر مخصص للمجموعات فقط ولا يعمل في الشات الخاص!` });    
 }    
+
+// رادار البوتات (botradar.js)
+if (await handleBotRadar({ sock, from, sender, cmdBase, isSenderAdmin, isSenderDev, isDeveloper, mainNumber: MAIN_BOT_NUMBER, subSocks: getSubBotSocks(), reply: (text, mentions) => sendBotMessage(sock, from, { text, ...(mentions ? { mentions } : {}) }) })) return;
 
 // أوامر للمشرفين والمطورين فقط
 if (['توب_نقاط', 'الاغنياء', 'توب_التفاعل', 'توب_المستويات', 'توب_المهاجمين', 'خفي'].includes(cmdBase) && !isSenderAdmin && !isSenderDev && !(cmdBase !== 'خفي' && isVipUser(sender))) {
@@ -3774,6 +3780,8 @@ if (cmdBase === '8' || cmd === 'الادارة' || cmd === 'الاداره') {
 ◦ 👑 .رفع @عضو
 ◦ 📉 .تنزيل @عضو
 ◦ 🚨 .طرد @عضو
+◦ 📡 .كشف_البوتات
+◦ 🤖 .طرد_البوتات
 
 ❖ 𝟎𝟐 ┊ الإنذارات والكتم
 ◦ ⚠️ .اضف_انذار @عضو
