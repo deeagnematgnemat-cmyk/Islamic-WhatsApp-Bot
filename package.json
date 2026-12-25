@@ -19,6 +19,7 @@
     "cheerio": "^1.0.0-rc.12",
     "express": "^4.19.2",
     "file-type": "^19.0.0",
+    "ffmpeg-static": "^5.2.0",
     "fluent-ffmpeg": "^2.1.2",
     "lodash": "^4.17.21",
     "lowdb": "^7.0.1",
