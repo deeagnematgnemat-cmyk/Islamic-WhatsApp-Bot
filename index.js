@@ -1536,19 +1536,72 @@ setForwardContextProvider(async (sock) => {
 // ===== إصدار واتساب ويب: يُجلب من واتساب مباشرة (الإصدار القديم يسبب فشل الربط بالكود) =====
 let cachedWaVersion = null;
 let cachedWaVersionAt = 0;
+
+// ===== ضمان استمرار الاتصال =====
+function withTimeout(promise, ms) {
+    let t;
+    return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), ms); })]).finally(() => clearTimeout(t));
+}
+
+// تشغيل آمن: إذا فشل التشغيل لأي سبب تُعاد المحاولة ولا يبقى البوت متوقفاً
+function runBot(sessionDir = 'arem_new_session', subInfo = null) {
+    if (subInfo && subInfo.stopped) return;
+    startBot(sessionDir, subInfo).catch((e) => {
+        console.error('تعذر تشغيل البوت، إعادة المحاولة:', e?.message || e);
+        setTimeout(() => runBot(sessionDir, subInfo), 5000);
+    });
+}
+
+// مراقب الاتصال: يكتشف الاتصال المعلّق (يبدو نشطاً ولا تصل الأوامر) ويعيد ربطه بنفس الجلسة
+function setupWatchdog(sock) {
+    const SILENCE_LIMIT = 30 * 60 * 1000;   // لا يصل أي شيء من واتساب
+    const CONNECT_LIMIT = 2 * 60 * 1000;    // اتصال لم يكتمل
+    let isOpen = false;
+    let lastSeen = Date.now();
+    let fails = 0;
+    let busy = false;
+    const touch = () => { lastSeen = Date.now(); };
+    for (const ev of ['CB:message', 'CB:receipt', 'CB:notification']) sock.ws.on(ev, touch);
+
+    const restart = (reason) => {
+        clearInterval(timer);
+        console.log('♻️ إعادة ربط تلقائية:', reason);
+        try { sock.end(new Error(reason)); } catch (e) { console.error('تعذرت إعادة الربط:', e?.message || e); }
+    };
+
+    const timer = setInterval(async () => {
+        if (busy || !sock.authState.creds.account) return;   // أثناء الربط الأول لا نتدخل
+        const quiet = Date.now() - lastSeen;
+        if (!isOpen) { if (quiet > CONNECT_LIMIT) restart('الاتصال لم يكتمل'); return; }
+        if (quiet > SILENCE_LIMIT) return restart('لا توجد أي بيانات واردة');
+        busy = true;
+        try {
+            await withTimeout(sock.query({ tag: 'iq', attrs: { to: '@s.whatsapp.net', type: 'get', xmlns: 'w:p' }, content: [{ tag: 'ping', attrs: {} }] }), 20000);
+            fails = 0;
+        } catch (e) {
+            if (++fails >= 2) restart('واتساب لا يرد');
+        }
+        busy = false;
+    }, 45000);
+
+    sock.ev.on('connection.update', ({ connection }) => {
+        if (connection === 'open') { isOpen = true; touch(); }
+        if (connection === 'close') clearInterval(timer);
+    });
+}
 async function getWaVersion() {
     if (cachedWaVersion && (Date.now() - cachedWaVersionAt) < 10 * 60 * 1000) return cachedWaVersion;
     let found = null;
     try {
         const fetchWeb = BaileysNs.fetchLatestWaWebVersion || BaileysNs.default?.fetchLatestWaWebVersion;
         if (fetchWeb) {
-            const r = await fetchWeb({});
+            const r = await withTimeout(fetchWeb({}), 10000);
             if (r && r.version && !r.error) found = r.version;
         }
     } catch (e) {}
     if (!found) {
         try {
-            const r = await fetchLatestBaileysVersion();
+            const r = await withTimeout(fetchLatestBaileysVersion(), 10000);
             if (r && r.version) found = r.version;
         } catch (e) {}
     }
@@ -1581,6 +1634,7 @@ sock.isSubBot = !!subInfo;
 setupGroupAutomation(sock);
 setupGroupFun(sock);
 setupIslamicReminders(sock, sendBotMessage);
+setupWatchdog(sock);
 if (subInfo && subInfo.onSock) subInfo.onSock(sock);
 
 sock.ev.on('connection.update', async (u) => {
@@ -1609,7 +1663,7 @@ if (connection === 'close') {
     console.log('🔄 انقطع الاتصال | الرمز:', statusCode, '|', lastDisconnect?.error?.message || '');
     const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
     if (shouldReconnect) {
-        setTimeout(() => { if (!(subInfo && subInfo.stopped)) startBot(sessionDir, subInfo); }, 3000);
+        setTimeout(() => runBot(sessionDir, subInfo), 3000);
     } else if (subInfo && subInfo.onLoggedOut) {
         subInfo.onLoggedOut();
     }
@@ -3703,5 +3757,5 @@ sock.ev.on('messages.upsert', (m) => {
 
 }
 
-startBot();
-initSubBots(startBot);
+runBot();
+initSubBots(runBot);
