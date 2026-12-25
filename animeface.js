@@ -105,8 +105,10 @@ export async function cropAnimeEyes(buf) {
     const scale = Math.min(1, 400 / Math.max(meta.width, meta.height));
     const W = Math.round(meta.width * scale), H = Math.round(meta.height * scale);
     const gray = await sharp(base).resize(W, H, { fit: 'fill' }).flatten({ background: '#fff' }).grayscale().normalise().extractChannel(0).raw().toBuffer();
-    const face = detectGray(c, gray, W, H).sort((a, b) => b.n - a.n)[0];
-    if (!face) return null;
+    // نرفض الكشف الضعيف أو الوجه الصغير أو وجود أكثر من وجه، حتى لا يُقص جزء ليس عيوناً أو عيون شخصية أخرى
+    const faces = detectGray(c, gray, W, H, 6);
+    const face = faces[0];
+    if (faces.length !== 1 || face.w < Math.min(W, H) * 0.2) return null;
     // موضع العينين داخل مربع الوجه
     const clamp = (v, max) => Math.max(0, Math.min(max, Math.round(v)));
     const left = clamp((face.x + face.w * 0.08) / scale, meta.width - 1);
