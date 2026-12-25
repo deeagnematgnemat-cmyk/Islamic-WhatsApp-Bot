@@ -191,41 +191,60 @@ export async function cmdSoundPack(c, { makeSticker, translate, busy }) {
     } finally { busy.delete(c.from); }
 }
 
-// .بحث_صوتي <اسم> : ملصق صوتي واحد للشخصية يُرسل مباشرة
-export async function cmdSoundSearch(c, { makeSticker, translate }) {
+// .بحث_صوتي <اسم> : مقطع مربع بصوت للشخصية يُرسل مباشرة (فيديو عادي يدعمه واتساب رسمياً)
+const SEARCH_LIMIT_MS = 100000;   // بعدها يصل رد بالفشل بدل الصمت
+const within = (promise, ms) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('TIMEOUT')), ms);
+    Promise.resolve(promise).then(resolve, reject).finally(() => clearTimeout(timer));
+});
+
+async function squareClip(buffer) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'snd_one_'));
+    const input = path.join(dir, 'in.mp4'), out = path.join(dir, 'out.mp4');
+    try {
+        fs.writeFileSync(input, buffer);
+        const vf = 'scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=480:480:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24';
+        // ‎-map 0:a:0 إلزامي: المقطع الذي بلا صوت يُرفض ويُجرَّب غيره
+        await ffmpeg(['-t', '10', '-i', input, '-map', '0:v:0', '-map', '0:a:0', '-vf', vf,
+            '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-movflags', '+faststart', out]);
+        return fs.readFileSync(out);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+export async function cmdSoundSearch(c, { translate }) {
     const name = c.args.replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) return c.reply('📌 اكتب اسم الشخصية بعد الأمر.\nمثال: `.بحث_صوتي ايرين`');
+    const end = Date.now() + SEARCH_LIMIT_MS;
+    const step = (promise, max) => within(promise, Math.max(1, Math.min(max, end - Date.now())));
+    const log = (where, e) => console.error('[بحث_صوتي]', where, e?.message || e);
     let keyword = name;
     if (/[\u0600-\u06FF]/.test(name)) {
-        try { keyword = (await translate(name, 'en')).text.trim() || name; } catch (e) { /* نكمل بالاسم الأصلي */ }
+        try { keyword = (await step(translate(name, 'en'), 8000)).text.trim() || name; } catch (e) { log('الترجمة', e); }
     }
-    const trySend = async (buffer) => {
-        const input = path.join(os.tmpdir(), `snd_one_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.mp4`);
-        try {
-            fs.writeFileSync(input, buffer);
-            const clip = await buildClip(input, 0, makeSticker, 8);
-            if (!clip) return false;
-            await sendSoundSticker(c, clip, c.msg);
-            return true;
-        } finally { fs.rmSync(input, { force: true }); }
+    const send = async (buffer) => {
+        const video = await squareClip(buffer);
+        await c.media({ video, mimetype: 'video/mp4' });
     };
-    // يوتيوب أولاً، وإن تعذر فتيك توك
-    try {
-        const found = (await searchVideos(`${keyword} anime voice lines shorts`, 10)).filter((v) => v.duration >= CLIP_SEC && v.duration <= 180);
-        for (const v of found.slice(0, 3)) {
-            try { if (await trySend((await withSlot(() => downloadYt(v.id, '360'))).buffer)) return; }
-            catch (e) { console.error('[بحث_صوتي]', v.id, e?.message || e); }
-        }
-    } catch (e) { console.error('[بحث_صوتي] البحث:', e?.message || e); }
     const notes = [];
+    // تيك توك أولاً لأنه أسرع، ثم يوتيوب
     try {
-        for (const v of (await tiktokSearch(`${keyword} voice`, notes)).slice(0, 4)) {
+        const found = await step(tiktokSearch(`${keyword} voice`, notes), 25000);
+        for (const v of found.slice(0, 4)) {
+            if (Date.now() >= end) break;
             try {
-                const buf = await getEditBuf(v, notes);
-                if (buf && await trySend(buf)) return;
-            } catch (e) { console.error('[بحث_صوتي]', v.id, e?.message || e); }
+                const buf = await step(getEditBuf(v, notes), 30000);
+                if (buf) return await step(send(buf), 45000);
+            } catch (e) { log('تيك توك ' + v.id, e); }
         }
-    } catch (e) { console.error('[بحث_صوتي] تيك توك:', e?.message || e); }
-    if (notes.length) console.error('[بحث_صوتي]', notes.join(' | '));
-    await c.reply('❌ تعذر جلب ملصق صوتي الآن، حاول لاحقاً أو جرّب اسماً آخر.');
+    } catch (e) { log('بحث تيك توك', e); }
+    try {
+        const found = (await step(searchVideos(`${keyword} anime voice lines shorts`, 10), 20000)).filter((v) => v.duration >= CLIP_SEC && v.duration <= 180);
+        for (const v of found.slice(0, 2)) {
+            if (Date.now() >= end) break;
+            try { return await step(send((await step(withSlot(() => downloadYt(v.id, '360')), 45000)).buffer), 45000); }
+            catch (e) { log('يوتيوب ' + v.id, e); }
+        }
+    } catch (e) { log('بحث يوتيوب', e); }
+    if (notes.length) log('تفاصيل', notes.join(' | '));
+    await c.reply('❌ تعذر جلب المقطع الآن، حاول لاحقاً أو جرّب اسماً آخر.');
 }
