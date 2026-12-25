@@ -107,6 +107,7 @@ function endGame(g) { clearGame(g); if (games.get(g.from) === g) games.delete(g.
 const isHostOrAdmin = (ctx, g) => ctx.isSenderAdmin || ctx.isSenderDev || (g.hostIds && [...g.hostIds].some((x) => idsOf(ctx).has(x)));
 
 // الانسحاب من أي فعالية أنمي جارية في المجموعة (لعبة أو تحدي حجر/ورقة/مقص): يرجع true إن أُلغيت فعالية
+export const isAnimeBusy = (from) => games.has(from) || duels.has(from);
 export function withdrawAnime(from) {
     let done = false;
     const g = games.get(from);
@@ -452,6 +453,7 @@ async function deliverAll(g, onReady) {
         if (!p.got) failed.push(p);
         await sleep(700);
     }
+    if (games.get(g.from) !== g) return;   // أُلغيت اللعبة أثناء إرسال الأدوار
     if (!failed.length) return onReady();
     g.phase = 'verify'; g.onReady = onReady;
     await say(g, box('📨', 'تَـعَـذَّرَ إِرْسَـالُ الأَدْوَار',
