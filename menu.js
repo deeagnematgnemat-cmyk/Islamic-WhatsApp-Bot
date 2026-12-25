@@ -80,7 +80,7 @@ const BUTTONS = () => [
 let forwardCtxProvider = null;
 export function setForwardContextProvider(fn) { forwardCtxProvider = fn; }
 
-async function relayInteractive(sock, jid, interactiveMessage, { noForward = false } = {}) {
+async function relayInteractive(sock, jid, interactiveMessage, { noForward = false, plainInPrivate = false } = {}) {
     try {
         const fwd = (forwardCtxProvider && !noForward) ? await forwardCtxProvider(sock) : null;
         if (fwd) interactiveMessage = { ...interactiveMessage, contextInfo: { ...(interactiveMessage.contextInfo || {}), ...fwd } };
@@ -93,7 +93,9 @@ async function relayInteractive(sock, jid, interactiveMessage, { noForward = fal
             }
         }
     };
-    const msg = generateWAMessageFromContent(jid, content, { userJid: sock.user.id });
+    // في الخاص تُرسل الاستمارة بدون غلاف العرض لمرة واحدة حتى تظهر
+    const finalContent = (plainInPrivate && !jid.endsWith('@g.us')) ? content.viewOnceMessage.message : content;
+    const msg = generateWAMessageFromContent(jid, finalContent, { userJid: sock.user.id });
     const nodes = [{
         tag: 'biz', attrs: {},
         content: [{
@@ -122,7 +124,7 @@ export async function sendFormWithButtons(sock, jid, text, videoUrl, mentionJid,
         body: { text },
         ...(mentionJid ? { contextInfo: { mentionedJid: [mentionJid] } } : {}),
         nativeFlowMessage: { buttons: BUTTONS() }
-    }, { noForward: true });
+    }, { noForward: true, plainInPrivate: true });
 }
 
 // استمارة معلومات المطور: فيديو يعمل تلقائياً بشكل متكرر (مثل GIF) + زر «حساب المطور» يفتح الخاص مباشرة
