@@ -36,7 +36,7 @@ const norm = (s) => s.replace(/[أإآا]/g, 'ا');
 const COMMANDS = {
     // الملصقات
     'ملصق': ['s', 'ستكر'], 'دائري': ['round'], 'سرقة': ['steal'], 'لصورة': ['toimage', 'img'], 'ايموجي': ['emoji'],
-    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'ملصقات': [],
+    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'حزمة_متحركة': [], 'ملصقات': [],
     // الصور
     'صور': [], 'صورة': ['image'], 'خلفية': ['wallpaper'], 'بنتريست': ['pinterest'], 'بروفايل': ['pfp'], 'انمي': ['anime'],
     'تحسين': ['enhance', 'تحسين_الصورة', 'جودة'], 'تحسين_4k': [], 'تغبيش': ['blur'], 'ابيض_اسود': ['bw'], 'ضغط': ['compress'], 'صيغة': ['convert'],
@@ -996,6 +996,146 @@ async function cmdCharPack(c) {
     } finally { PACK_BUSY.delete(c.from); }
 }
 
+// ----- .حزمة_متحركة <اسم أو تصنيف> : حزمة واتساب أصلية من ملصقات متحركة (Animated WebP)
+const ANIM_MAX_BYTES = 500 * 1024;   // حد واتساب للملصق المتحرك
+const ANIM_CATEGORIES = { 'انمي': 'anime', 'ميم': 'meme', 'ميمز': 'meme', 'شخصيات': 'cartoon', 'ايموجي': 'emoji' };
+
+// يقرأ بنية ملف WebP: الأبعاد ومدد الإطارات
+function webpInfo(b) {
+    const info = { width: 0, height: 0, delays: [] };
+    if (!isWebp(b)) return info;
+    for (let o = 12; o + 8 <= b.length;) {
+        const id = b.toString('ascii', o, o + 4), size = b.readUInt32LE(o + 4), d = o + 8;
+        if (d + size > b.length) return { width: 0, height: 0, delays: [] };   // ملف مبتور
+        if (id === 'VP8X') { info.width = b.readUIntLE(d + 4, 3) + 1; info.height = b.readUIntLE(d + 7, 3) + 1; }
+        if (id === 'ANMF') info.delays.push(b.readUIntLE(d + 12, 3));
+        o = d + size + (size % 2);
+    }
+    return info;
+}
+function isValidAnimSticker(b) {
+    const { width, height, delays } = webpInfo(b);
+    return width === 512 && height === 512 && b.length <= ANIM_MAX_BYTES && delays.length > 1
+        && delays.every((d) => d >= 8) && delays.reduce((a, d) => a + d, 0) <= 10000;
+}
+
+// يبقي الملف الأصلي إن كان متوافقاً، وإلا يعيد ضغطه بمقاس 512×512 مع الحفاظ على الحركة
+async function toAnimSticker(buf) {
+    if (isValidAnimSticker(buf)) return buf;
+    const sharp = await getSharp();
+    if (!sharp) return null;
+    const meta = await sharp(buf, { animated: true }).metadata();
+    if (!(meta.pages > 1)) return null;   // الملصق الثابت مرفوض
+    const delay = (meta.delay || []).map((d) => Math.max(8, d || 100));
+    for (const quality of [75, 50, 30, 15, 5]) {
+        const out = await sharp(buf, { animated: true })
+            .resize({ width: 512, height: 512, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+            .webp({ quality, loop: 0, ...(delay.length === meta.pages ? { delay } : {}) })
+            .toBuffer();
+        if (isValidAnimSticker(out)) return out;
+    }
+    return null;
+}
+
+// ملصق فيديو من تيليجرام (WEBM) إلى WebP متحرك مع الشفافية
+async function webmToAnimSticker(buf) {
+    const id = uid();
+    const inp = path.join(TMP, `in_${id}.webm`), out = path.join(TMP, `out_${id}.webp`);
+    const bundled = await import('ffmpeg-static').then((m) => m.default).catch(() => null);
+    const bins = [...new Set([FFMPEG, bundled].filter(Boolean))];
+    fs.writeFileSync(inp, buf);
+    try {
+        for (const [fps, quality] of [[20, 70], [15, 50], [12, 35], [10, 20], [8, 8]]) {
+            const vf = `fps=${fps},scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`;
+            const args = ['-y', '-v', 'error', '-c:v', 'libvpx-vp9', '-i', inp, '-t', '10', '-an', '-vf', vf, '-c:v', 'libwebp', '-q:v', String(quality), '-loop', '0', out];
+            let done = false, last;
+            for (const bin of bins) {
+                try { await run(bin, args, 90000); done = true; break; } catch (e) { last = e; }
+            }
+            if (!done) throw last;
+            const st = fs.readFileSync(out);
+            if (isValidAnimSticker(st)) return st;
+        }
+        return null;
+    } finally { rm(inp, out); }
+}
+
+// يحوّل ملفات حزمة واحدة على دفعات حتى يكتمل 30 ملصقاً صالحاً
+async function collectAnim(items, convert) {
+    const out = [];
+    for (let i = 0; i < items.length && out.length < CHAR_PACK_SIZE; i += 6) {
+        const got = await mapLimit(items.slice(i, i + 6), 3, convert);
+        out.push(...got.filter(Boolean));
+    }
+    return out.slice(0, CHAR_PACK_SIZE);
+}
+
+// Sticker.ly: بحث بالكلمات. لا تُخلط ملصقات من حزم مختلفة
+async function animPackFromStickerly(keyword) {
+    const res = await http('https://api.sticker.ly/v4/stickerPack/smartSearch', {
+        method: 'POST', timeout: 25000,
+        headers: { 'User-Agent': STICKERLY_UA, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keyword, enabledKeywordSearch: true, filter: { extendSearchResult: false, onlyAnimated: true, onlyStatic: false } })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const packs = ((await res.json())?.result?.stickerPacks || [])
+        .filter((p) => p?.isAnimated && p.resourceUrlPrefix && Array.isArray(p.resourceFiles) && p.resourceFiles.length >= PACK_MIN);
+    // الحزم التي فيها 30 أولاً مع بقاء ترتيب الصلة بالبحث
+    packs.sort((a, b) => Math.min(b.resourceFiles.length, CHAR_PACK_SIZE) - Math.min(a.resourceFiles.length, CHAR_PACK_SIZE));
+    let best = null;
+    for (const p of packs.slice(0, 6)) {
+        if (best && p.resourceFiles.length <= best.stickers.length) continue;
+        const stickers = await collectAnim(p.resourceFiles, async (f) => {
+            const { buf } = await httpBuffer(p.resourceUrlPrefix + f, 8 * 1024 * 1024, { timeout: 30000 });
+            return await toAnimSticker(buf);
+        });
+        if (!best || stickers.length > best.stickers.length) best = { title: p.name || keyword, author: p.authorName || AUTHOR, stickers };
+        if (best.stickers.length >= CHAR_PACK_SIZE) break;
+    }
+    return best;
+}
+
+// تيليجرام: Bot API الرسمي برابط الحزمة (يتطلب TELEGRAM_BOT_TOKEN)
+async function animPackFromTelegram(setName) {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const api = (method) => httpJson(`https://api.telegram.org/bot${token}/${method}`, { timeout: 25000 });
+    const set = (await api(`getStickerSet?name=${encodeURIComponent(setName)}`))?.result;
+    // ملصقات TGS (متجهية) غير مدعومة، والثابتة مرفوضة
+    const videos = (set?.stickers || []).filter((s) => s.is_video);
+    const stickers = await collectAnim(videos, async (s) => {
+        const file = (await api(`getFile?file_id=${encodeURIComponent(s.file_id)}`))?.result?.file_path;
+        const { buf } = await httpBuffer(`https://api.telegram.org/file/bot${token}/${file}`, 2 * 1024 * 1024, { timeout: 30000 });
+        return await webmToAnimSticker(buf);
+    });
+    return { title: set?.title || setName, author: 'Telegram', stickers };
+}
+
+async function cmdAnimPack(c) {
+    const query = c.args.replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!query) return c.reply('📌 مثال: `.حزمة_متحركة انمي`');
+    if (PACK_BUSY.has(c.from)) return c.reply('⏳ توجد حزمة قيد الإرسال في هذه المحادثة، انتظر حتى تنتهي.');
+    const tg = query.match(/(?:t|telegram)\.me\/addstickers\/(\w+)/i);
+    if (tg && !process.env.TELEGRAM_BOT_TOKEN) return c.reply('⚠️ روابط تيليجرام تحتاج إلى ضبط `TELEGRAM_BOT_TOKEN`.');
+    PACK_BUSY.add(c.from);
+    try {
+        await c.reply('⏳ جاري تجهيز الحزمة المتحركة...');
+        let pack = null;
+        if (tg) pack = await animPackFromTelegram(tg[1]);
+        else {
+            let keyword = ANIM_CATEGORIES[norm(query)] || query;
+            if (/[\u0600-\u06FF]/.test(keyword)) {
+                try { keyword = (await gtranslate(keyword, 'en')).text.trim() || keyword; } catch (e) { /* نبحث بالاسم الأصلي */ }
+            }
+            pack = await animPackFromStickerly(keyword);
+        }
+        if (!pack || pack.stickers.length < PACK_MIN) return await c.reply('❌ لم أجد حزمة متحركة صالحة.');
+        if (pack.stickers.length < CHAR_PACK_SIZE) await c.reply(`⚠️ أفضل حزمة متاحة فيها ${pack.stickers.length} ملصقاً متحركاً صالحاً فقط (أقل من 30)، وسأرسلها دون إكمالها من حزم أخرى.`);
+        if (!(await sendNativePack(c, { title: pack.title.slice(0, 60), author: pack.author.slice(0, 60), stickers: pack.stickers, animated: true }))) {
+            await c.reply('❌ تعذر إرسال الحزمة، حاول مرة أخرى.');
+        }
+    } finally { PACK_BUSY.delete(c.from); }
+}
+
 // ================================================================ قسم الصور
 const IMG_MAX = 8;                                     // أقصى عدد صور في أمر واحد
 const NEED_IMG = '📌 أرسل صورة مع الأمر، أو رد على صورة بالأمر.';
@@ -1847,7 +1987,7 @@ async function cmdPersona(c) {
 
 // ---------------------------------------------------------------- الموزّع
 const COOLDOWN = new Map();
-const HEAVY = new Set(['بحث_يوت', 'حزمة', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'بحث_تيك', 'كلمات', 'لصوت']);
+const HEAVY = new Set(['بحث_يوت', 'حزمة', 'حزمة_متحركة', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'بحث_تيك', 'كلمات', 'لصوت']);
 for (const n of MORE_HEAVY) HEAVY.add(n);
 HEAVY.add('اكتب');
 let running = 0;
@@ -1865,7 +2005,7 @@ async function sendSection(c, text) {
 const HANDLERS = {
     'صور': (c) => sendSection(c, IMAGE_SECTION), 'ملصقات': (c) => sendSection(c, STICKER_SECTION), 'تحميل': (c) => sendSection(c, DOWNLOAD_SECTION), 'بحث_يوت': dlSafe((c) => cmdYtSearch(c, quotedText(c))), 'ذكاء': (c) => sendSection(c, AI_SECTION),
     'ملصق': (c) => cmdSticker(c, 'ملصق'), 'دائري': (c) => cmdSticker(c, 'دائري'),
-    'سرقة': cmdSteal, 'لصورة': cmdToImage, 'ايموجي': cmdEmoji, 'كتابة': cmdText, 'باك': cmdPackImages, 'حزمة': cmdCharPack,
+    'سرقة': cmdSteal, 'لصورة': cmdToImage, 'ايموجي': cmdEmoji, 'كتابة': cmdText, 'باك': cmdPackImages, 'حزمة': cmdCharPack, 'حزمة_متحركة': cmdAnimPack,
     'صورة': (c) => cmdImageSearch(c, 'صورة'), 'بنتريست': (c) => cmdImageSearch(c, 'بنتريست'), 'خلفية': (c) => cmdImageSearch(c, 'خلفية'), 'بروفايل': (c) => cmdImageSearch(c, 'بروفايل'),
     'انمي': cmdAnimeImg, 'تحسين': cmdEnhance, 'تحسين_4k': cmdEnhance4k, 'تغبيش': cmdBlur, 'ابيض_اسود': cmdBW, 'ضغط': cmdCompress, 'صيغة': cmdFormat,
     'قراءة': cmdOCR, 'ترجمة_صورة': cmdOCRTranslate, 'صورتي': cmdMyAvatar, 'صورته': cmdAvatar,
