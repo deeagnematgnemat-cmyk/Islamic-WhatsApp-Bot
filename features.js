@@ -15,6 +15,7 @@ import { sendSectionWithButtons, sendPackCard, sendImageCarousel, sendVideoCarou
 import { DlError, warmupYtdlp } from './lib/dl.js';
 import { buildMoreDownloadHandlers, MORE_COMMANDS, MORE_LINK_COMMANDS, MORE_HEAVY } from './moredl.js';
 import { cmdYtSearch } from './ytsearch.js';
+import { cmdSoundSticker } from './soundsticker.js';
 import { CHARACTERS } from './animeData.js';
 
 const PACK = '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』';
@@ -36,7 +37,7 @@ const norm = (s) => s.replace(/[أإآا]/g, 'ا');
 const COMMANDS = {
     // الملصقات
     'ملصق': ['s', 'ستكر'], 'دائري': ['round'], 'سرقة': ['steal'], 'لصورة': ['toimage', 'img'], 'ايموجي': ['emoji'],
-    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'حزمة_متحركة': [], 'ملصقات': [],
+    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'حزمة_متحركة': [], 'ملصقات': [], 'ملصق_صوتي': [],
     // الصور
     'صور': [], 'صورة': ['image'], 'خلفية': ['wallpaper'], 'بنتريست': ['pinterest'], 'بروفايل': ['pfp'], 'انمي': ['anime'],
     'تحسين': ['enhance', 'تحسين_الصورة', 'جودة'], 'تحسين_4k': [], 'تغبيش': ['blur'], 'ابيض_اسود': ['bw'], 'ضغط': ['compress'], 'صيغة': ['convert'],
@@ -306,7 +307,7 @@ async function ffImage(buf, filter) {
 }
 
 // ملصق الفيديو: WebP متحرك 512×512، وتُخفَّض الجودة حتى يبقى أقل من 1MB لأن واتساب لا يعرض الأكبر منه
-async function videoSticker(buffer) {
+async function videoSticker(buffer, maxBytes = 1000000) {
     const id = uid();
     const inp = path.join(TMP, `in_${id}.bin`), out = path.join(TMP, `out_${id}.webp`);
     const bundled = await import('ffmpeg-static').then((m) => m.default).catch(() => null);
@@ -323,7 +324,7 @@ async function videoSticker(buffer) {
             }
             if (!done) throw last;
             const sticker = addStickerInfo(fs.readFileSync(out));
-            if (sticker.length <= 1000000) return sticker;
+            if (sticker.length <= maxBytes) return sticker;
         }
         throw new Error('STICKER_TOO_BIG');
     } finally { rm(inp, out); }
@@ -2128,6 +2129,7 @@ async function sendSection(c, text) {
 const HANDLERS = {
     'صور': (c) => sendSection(c, IMAGE_SECTION), 'ملصقات': (c) => sendSection(c, STICKER_SECTION), 'تحميل': (c) => sendSection(c, DOWNLOAD_SECTION), 'بحث_يوت': dlSafe((c) => cmdYtSearch(c, quotedText(c))), 'ذكاء': (c) => sendSection(c, AI_SECTION),
     'ملصق': (c) => cmdSticker(c, 'ملصق'), 'دائري': (c) => cmdSticker(c, 'دائري'),
+    'ملصق_صوتي': (c) => cmdSoundSticker(c, { getTarget, download, videoSticker }),
     'سرقة': cmdSteal, 'لصورة': cmdToImage, 'ايموجي': cmdEmoji, 'كتابة': cmdText, 'باك': cmdPackImages, 'حزمة': cmdCharPack, 'حزمة_متحركة': cmdAnimPack,
     'صورة': (c) => cmdImageSearch(c, 'صورة'), 'بنتريست': (c) => cmdImageSearch(c, 'بنتريست'), 'خلفية': (c) => cmdImageSearch(c, 'خلفية'), 'بروفايل': (c) => cmdImageSearch(c, 'بروفايل'),
     'انمي': cmdAnimeImg, 'تحسين': cmdEnhance, 'تحسين_4k': cmdEnhance4k, 'تغبيش': cmdBlur, 'ابيض_اسود': cmdBW, 'ضغط': cmdCompress, 'صيغة': cmdFormat,
