@@ -3015,6 +3015,7 @@ if (cmd === 'قائمة_الالقاب_المحجوزة') {
 }
 
 if (cmdBase === 'تفاعل') {    
+    if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
     const parts = trimmedBody.split(' ');    
     const args = trimmedBody.split(/\s+/).slice(1);
     const off = args.some((x) => x === 'تعطيل' || x === 'توقيف');
