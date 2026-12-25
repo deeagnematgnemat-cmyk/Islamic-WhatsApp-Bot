@@ -3510,7 +3510,7 @@ if (cmdBase === 'بوت') {
 if (cmdBase === '1') {    
     const settings = getGroupSetting(from);    
     const userPp = await getUserProfilePic(sock, sender);    
-    const text1 = `🛡️ 𝑷𝑹𝑶𝑻𝑬𝑪𝑻𝑰𝑶𝑵  ┊  قِـسْـمُ الـحِـمَـايَـة
+    const text1 = `🛡️ 𝑷𝑹𝑶𝑻𝑬𝑪𝑻𝑰𝑶𝑵  ┊  ⋆｡˚ ❀ قِـسْـمُ الـحِـمَـايَـة ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3555,7 +3555,7 @@ return;
 }
 
 if (cmdBase === '2' || cmd === 'الترفيه' || cmd === 'العاب' || cmd === 'فعاليات') {    
-    const entAndGamesText = `🎮 𝑮𝑨𝑴𝑬𝑺  ┊  قِـسْـمُ الـتَّـرْفِـيـهِ وَالأَلْـعَـاب
+    const entAndGamesText = `🎮 𝑮𝑨𝑴𝑬𝑺  ┊  ⋆｡˚ ❀ قِـسْـمُ الـتَّـرْفِـيـهِ وَالأَلْـعَـاب ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3612,7 +3612,7 @@ return;
 }
 
 if (cmdBase === '3' || cmd === 'bank' || cmd === 'البنك' || cmd === 'النقاط') {    
-    const bankMenuText = `💳 𝑩𝑨𝑵𝑲  ┊  قِـسْـمُ الـبَـنْـكِ وَالـنِّـقَـاط
+    const bankMenuText = `💳 𝑩𝑨𝑵𝑲  ┊  ⋆｡˚ ❀ قِـسْـمُ الـبَـنْـكِ وَالـنِّـقَـاط ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3638,7 +3638,7 @@ return;
 }
 
 if (cmdBase === '4') {
-    const islamText = `🕌 𝑰𝑺𝑳𝑨𝑴𝑰𝑪  ┊  قِـسْـمُ الإِسْـلامِـي
+    const islamText = `🕌 𝑰𝑺𝑳𝑨𝑴𝑰𝑪  ┊  ⋆｡˚ ❀ قِـسْـمُ الإِسْـلامِـي ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3689,7 +3689,7 @@ if (cmdBase === '4') {
 }
 
 if (cmdBase === '5') {
-    const funText = `😂 𝑭𝑼𝑵  ┊  قِـسْـمُ الـضَّـحِـك
+    const funText = `😂 𝑭𝑼𝑵  ┊  ⋆｡˚ ❀ قِـسْـمُ الـضَّـحِـك ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3718,7 +3718,7 @@ if (cmdBase === '5') {
 }
 
 if (cmdBase === '6') {
-    const groupExtText = `👥 𝑮𝑹𝑶𝑼𝑷𝑺  ┊  قِـسْـمُ الـمَـجْـمُـوعَـات
+    const groupExtText = `👥 𝑮𝑹𝑶𝑼𝑷𝑺  ┊  ⋆｡˚ ❀ قِـسْـمُ الـمَـجْـمُـوعَـات ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3767,7 +3767,7 @@ if (cmdBase === '6') {
 
 if (cmdBase === '7' || cmd === 'المطور' || cmd === 'مطور') {
     if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
-    const devMenuText = `♟️ 𝑫𝑬𝑽𝑬𝑳𝑶𝑷𝑬𝑹  ┊  قِـسْـمُ الـمُـطَـوِّر
+    const devMenuText = `♟️ 𝑫𝑬𝑽𝑬𝑳𝑶𝑷𝑬𝑹  ┊  ⋆｡˚ ❀ قِـسْـمُ الـمُـطَـوِّر ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3819,7 +3819,7 @@ if (cmdBase === '7' || cmd === 'المطور' || cmd === 'مطور') {
 }
 
 if (cmdBase === '8' || cmd === 'الادارة' || cmd === 'الاداره') {    
-    const adminMenuText = `⚡ 𝑨𝑫𝑴𝑰𝑵  ┊  قِـسْـمُ الإِدَارَة
+    const adminMenuText = `⚡ 𝑨𝑫𝑴𝑰𝑵  ┊  ⋆｡˚ ❀ قِـسْـمُ الإِدَارَة ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3885,7 +3885,7 @@ if (cmdBase === '8' || cmd === 'الادارة' || cmd === 'الاداره') {
 }
 
 if (cmdBase === '9' || cmd === 'الكاشف') {    
-    const detectorMenuText = `🔍 𝑫𝑬𝑻𝑬𝑪𝑻𝑶𝑹  ┊  قِـسْـمُ الـكَـشْـف
+    const detectorMenuText = `🔍 𝑫𝑬𝑻𝑬𝑪𝑻𝑶𝑹  ┊  ⋆｡˚ ❀ قِـسْـمُ الـكَـشْـف ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3915,7 +3915,7 @@ if (cmdBase === '9' || cmd === 'الكاشف') {
 }    
 
 if (cmdBase === '10' || cmd === 'اللقب' || cmd === 'الالقب') {
-    const titleMenuText = `👑 𝑻𝑰𝑻𝑳𝑬𝑺  ┊  قِـسْـمُ الأَلْـقَـاب
+    const titleMenuText = `👑 𝑻𝑰𝑻𝑳𝑬𝑺  ┊  ⋆｡˚ ❀ قِـسْـمُ الأَلْـقَـاب ❀ ˚｡⋆
 
 ┈┈┈┈┈┈┈┈┈
 
@@ -3943,7 +3943,7 @@ if (cmdBase === '10' || cmd === 'اللقب' || cmd === 'الالقب') {
 }
 
 if (cmdBase === '11') {
-    const stickerMenuText = `🎨 *قسـم الملصقات:*
+    const stickerMenuText = `🎨 *⋆｡˚ ❀ قسـم الملصقات ❀ ˚｡⋆:*
 
 > 🎨 \`.ملصق\` ↞ صورة أو فيديو إلى ملصق
 > 🥷 \`.سرقة\` ↞ إعادة نشر ملصق باسمك
