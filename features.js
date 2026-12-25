@@ -305,12 +305,54 @@ async function ffImage(buf, filter) {
     } finally { rm(inp, out); }
 }
 
+// ملصق الفيديو: WebP متحرك 512×512، وتُخفَّض الجودة حتى يبقى أقل من 1MB لأن واتساب لا يعرض الأكبر منه
+async function videoSticker(buffer) {
+    const id = uid();
+    const inp = path.join(TMP, `in_${id}.bin`), out = path.join(TMP, `out_${id}.webp`);
+    const bundled = await import('ffmpeg-static').then((m) => m.default).catch(() => null);
+    const bins = [...new Set([FFMPEG, bundled].filter(Boolean))];
+    fs.writeFileSync(inp, buffer);
+    try {
+        let last;
+        for (const [fps, quality] of [[15, 60], [12, 45], [10, 30], [8, 20], [6, 8], [4, 1]]) {
+            const vf = `fps=${fps},scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`;
+            const args = ['-y', '-v', 'error', '-t', '10', '-i', inp, '-an', '-vf', vf, '-c:v', 'libwebp', '-q:v', String(quality), '-loop', '0', out];
+            let done = false;
+            for (const bin of bins) {
+                try { await run(bin, args, 90000); done = true; break; } catch (e) { last = e; }
+            }
+            if (!done) throw last;
+            const sticker = addStickerInfo(fs.readFileSync(out));
+            if (sticker.length <= 1000000) return sticker;
+        }
+        throw new Error('STICKER_TOO_BIG');
+    } finally { rm(inp, out); }
+}
+
+// يضيف اسم الحزمة والناشر (EXIF) إلى ملف WebP دون إعادة ضغطه
+function addStickerInfo(webp) {
+    const json = Buffer.from(JSON.stringify({ 'sticker-pack-id': crypto.randomUUID(), 'sticker-pack-name': PACK, 'sticker-pack-publisher': AUTHOR, emojis: [] }));
+    const head = Buffer.from([0x49, 0x49, 0x2A, 0, 8, 0, 0, 0, 1, 0, 0x41, 0x57, 7, 0, 0, 0, 0, 0, 0x16, 0, 0, 0]);
+    head.writeUInt32LE(json.length, 14);
+    const chunk = (name, data) => {
+        const size = Buffer.alloc(4);
+        size.writeUInt32LE(data.length);
+        return Buffer.concat([Buffer.from(name), size, data, Buffer.alloc(data.length % 2)]);
+    };
+    let body = webp.subarray(12);
+    if (body.toString('ascii', 0, 4) !== 'VP8X') body = Buffer.concat([chunk('VP8X', Buffer.from([0x10, 0, 0, 0, 0xFF, 1, 0, 0xFF, 1, 0])), body]);
+    else body = Buffer.from(body);
+    body[8] |= 0x08;
+    return chunk('RIFF', Buffer.concat([Buffer.from('WEBP'), body, chunk('EXIF', Buffer.concat([head, json]))]));
+}
+
 async function cmdSticker(c, kind) {
     const t = getTarget(c, ANY_KINDS);
     if (!t) return c.reply(NEED_ANY);
     const isVideo = t.kind === 'videoMessage' || (t.kind === 'documentMessage' && /^video\//.test(t.node.mimetype || ''));
     if (isVideo && (t.node.seconds || 0) > 10) return c.reply('⚠️ الفيديو أطول من 10 ثوانٍ. اقصّه ثم أعد المحاولة.');
     const buf = await download(c, t);
+    if (isVideo && kind === 'ملصق') return c.media({ sticker: await videoSticker(buf) });
     const type = kind === 'دائري' ? StickerTypes.CIRCLE : StickerTypes.DEFAULT;
     await c.media({ sticker: await makeSticker(buf, type) });
 }
