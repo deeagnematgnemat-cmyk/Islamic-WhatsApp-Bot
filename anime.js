@@ -203,6 +203,59 @@ async function getImages(query, want, jikanName) {
 }
 // ------------------------------------------------ «عين»: المصدر Safebooru (رسومات أنمي فقط بدقة عالية)
 const SAFEBOORU = 'https://safebooru.org';
+// وسم كل شخصية في Safebooru بالضبط حتى لا تظهر عيون شخصية أخرى
+const EYE_TAGS = {
+    'Naruto Uzumaki': 'uzumaki_naruto',
+    'Sasuke Uchiha': 'uchiha_sasuke',
+    'Itachi Uchiha': 'uchiha_itachi',
+    'Kakashi Hatake': 'hatake_kakashi',
+    'Madara Uchiha': 'uchiha_madara',
+    'Obito Uchiha': 'uchiha_obito',
+    'Hinata Hyuga': 'hyuuga_hinata',
+    'Sakura Haruno': 'haruno_sakura',
+    'Monkey D Luffy': 'monkey_d._luffy',
+    'Roronoa Zoro': 'roronoa_zoro',
+    'Sanji': 'sanji_(one_piece)',
+    'Nami One Piece': 'nami_(one_piece)',
+    'Shanks One Piece': 'shanks_(one_piece)',
+    'Portgas D Ace': 'portgas_d._ace',
+    'Son Goku': 'son_goku',
+    'Vegeta': 'vegeta',
+    'Eren Yeager': 'eren_yeager',
+    'Mikasa Ackerman': 'mikasa_ackerman',
+    'Levi Ackerman': 'levi_(shingeki_no_kyojin)',
+    'Light Yagami': 'yagami_light',
+    'Ryuk Death Note': 'ryuk_(death_note)',
+    'L Lawliet Death Note': 'l_(death_note)',
+    'Tanjiro Kamado': 'kamado_tanjirou',
+    'Nezuko Kamado': 'kamado_nezuko',
+    'Zenitsu Agatsuma': 'agatsuma_zenitsu',
+    'Inosuke Hashibira': 'hashibira_inosuke',
+    'Satoru Gojo': 'gojou_satoru',
+    'Yuji Itadori': 'itadori_yuuji',
+    'Ryomen Sukuna': 'ryoumen_sukuna_(jujutsu_kaisen)',
+    'Killua Zoldyck': 'killua_zoldyck',
+    'Gon Freecss': 'gon_freecss',
+    'Ken Kaneki': 'kaneki_ken',
+    'Izuku Midoriya': 'midoriya_izuku',
+    'Katsuki Bakugo': 'bakugou_katsuki',
+    'Saitama One Punch Man': 'saitama_(one-punch_man)',
+    'Ichigo Kurosaki': 'kurosaki_ichigo',
+    'Rukia Kuchiki': 'kuchiki_rukia',
+    'Edward Elric': 'edward_elric',
+    'Spike Spiegel': 'spike_spiegel',
+    'Zero Two Darling in the Franxx': 'zero_two_(darling_in_the_franxx)',
+    'Anya Forger': 'anya_(spy_x_family)',
+    'Rem Re Zero': 'rem_(re:zero)',
+    'Lelouch Lamperouge': 'lelouch_vi_britannia',
+    'Conan Edogawa': 'edogawa_conan',
+    'Jotaro Kujo': 'kuujou_joutarou',
+    'Natsu Dragneel': 'natsu_dragneel',
+    'Erza Scarlet': 'erza_scarlet',
+    'Makima Chainsaw Man': 'makima_(chainsaw_man)',
+    'Denji Chainsaw Man': 'denji_(chainsaw_man)',
+    'Yor Forger': 'yor_briar'
+};
 // اسم وسم الشخصية في الموقع (قد يكون اللقب قبل الاسم): نأخذ المطابق للاسم والأكثر صوراً
 async function booruTag(name) {
     const axios = await axiosLib();
@@ -214,14 +267,14 @@ async function booruTag(name) {
         .map((t) => ({ tag: t.value, s: nameScore(name, String(t.value).replace(/_\(.*$/, '').replace(/_/g, ' ')), n: Number(/\((\d+)\)\s*$/.exec(t.label)?.[1] || 0) }))
         .filter((t) => t.s).sort((a, b) => b.s - a.s || b.n - a.n)[0]?.tag;
 }
-async function booruUrls(name) {
+async function booruUrls(name, exactTag) {
     try {
-        const tag = await booruTag(name);
+        const tag = exactTag || await booruTag(name);
         if (!tag) return [];
         const axios = await axiosLib();
         for (const extra of [' highres', '']) {
             const r = await axios.get(`${SAFEBOORU}/index.php`, { timeout: 10000, headers: { 'User-Agent': UA },
-                params: { page: 'dapi', s: 'post', q: 'index', json: 1, limit: 60, tags: `${tag} solo${extra} -monochrome -comic -cosplay -photo` } });
+                params: { page: 'dapi', s: 'post', q: 'index', json: 1, limit: 60, tags: `${tag} solo${extra} sort:score -monochrome -comic -cosplay -photo -genderswap -multiple_views -chibi -closed_eyes -blindfold -covered_eyes -sunglasses` } });
             const urls = (Array.isArray(r.data) ? r.data : [])
                 .map((p) => (p.file_url && p.width >= 900 && p.width <= 2200 && p.height <= 3200 ? p.file_url : p.sample_url || p.file_url))
                 .filter((u) => /^https?:.*\.(jpe?g|png|webp)(\?|$)/i.test(u || ''));
@@ -248,7 +301,12 @@ async function getEyes(name) {
     if (/[\u0600-\u06FF]/.test(name)) {
         try { name = (await gtranslate(name, 'en')).text.trim() || name; } catch (e) { /* نكمل بالأصل */ }
     }
-    for (const [id, fetcher] of [['booru', booruUrls], ['mal', jikanUrls], ['anilist', anilistUrls]]) {
+    // للشخصيات المعروفة: وسمها الدقيق ثم صورتها الرسمية فقط
+    const known = CHARACTERS.find((c) => englishName(c) === name);
+    const sources = known
+        ? [['booru', (n) => booruUrls(n, EYE_TAGS[known.q])], ['anilist', anilistUrls]]
+        : [['booru', booruUrls], ['mal', jikanUrls], ['anilist', anilistUrls]];
+    for (const [id, fetcher] of sources) {
         const eyes = await firstEyes(shuffle(await cachedUrls(id + '|' + name, () => fetcher(name))));
         if (eyes) return [eyes];
     }
