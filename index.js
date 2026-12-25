@@ -11,7 +11,7 @@ import os from 'os';
 import http from 'http';
 import { handleWebsite } from './website.js';
 import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
-import { initSubBots, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks } from './subbot.js';
+import { initSubBots, isInstallStopped, setInstallStopped, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks } from './subbot.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand } from './tools.js';
@@ -317,7 +317,7 @@ const DEVELOPER_NUMBER = '962796163926';
 // ===== حماية أوامر المطور داخل البوتات الفرعية =====
 // البوت الفرعي لا يقبل أوامر المطور إلا من حساب المطور الأساسي أو حساب البوت الرئيسي
 const MAIN_BOT_NUMBER = String(global.botnumber || '962795106901').replace(/[^0-9]/g, '');
-const DEV_ONLY_COMMANDS = ['ارفعني', '7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات'];
+const DEV_ONLY_COMMANDS = ['ارفعني', '7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات', 'ايقاف_التنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب'];
 function isMainAccount(senderJid) {
 const n = String(senderJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 return !!n && (n === DEVELOPER_NUMBER || n === MAIN_BOT_NUMBER);
@@ -527,6 +527,7 @@ const validCommands = [
 'تعطيل_البوتات', 'تعطيل بوتات',
 'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة', 'الالقاب',
 ];
+validCommands.push('ايقاف_التنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب');
 validCommands.push(...featureCommandNames);
 validCommands.push(...toolsCommandNames);
 validCommands.push('مؤثرات');
@@ -3137,6 +3138,15 @@ if (cmdBase === 'تفعيل_البوت' || cmdBase === 'تفعيل البوت') 
     return sendBotMessage(sock, from, { text: `🟢 تم إعادة تشغيل جميع البوتات المنصّبة في هذه المجموعة.` });
 }
 
+if (cmdBase === 'ايقاف_التنصيب' || cmdBase === 'إيقاف_التنصيب' || cmdBase === 'تفعيل_التنصيب') {
+    if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
+    if (sock.isSubBot) return sendBotMessage(sock, from, { text: '⚠️ هذا الأمر متاح من البوت الرئيسي فقط.' });
+    const stop = cmdBase !== 'تفعيل_التنصيب';
+    if (stop === isInstallStopped()) return sendBotMessage(sock, from, { text: stop ? 'ℹ️ التنصيب متوقف بالفعل.' : 'ℹ️ التنصيب مفعّل بالفعل.' });
+    setInstallStopped(stop);
+    return sendBotMessage(sock, from, { text: stop ? '🔴 تم إيقاف التنصيب من الواتساب والموقع.' : '🟢 تم تفعيل التنصيب من الواتساب والموقع.' });
+}
+
 if (cmdBase === 'حظر_البوتات') {
     if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
     if (sock.isSubBot) return sendBotMessage(sock, from, { text: '⚠️ هذا الأمر متاح من البوت الرئيسي فقط.' });
@@ -3781,6 +3791,8 @@ if (cmdBase === '7' || cmd === 'المطور' || cmd === 'مطور') {
 ◦ 💣 .بوم
 ◦ 🔴 .حظر_البوتات
 ◦ 🟢 .سماح_البوتات
+◦ 🔴 .ايقاف_التنصيب
+◦ 🟢 .تفعيل_التنصيب
 
 ❖ 𝟎𝟒 ┊ النشر والإعدادات
 ◦ 📢 .إذاعة <النص>
