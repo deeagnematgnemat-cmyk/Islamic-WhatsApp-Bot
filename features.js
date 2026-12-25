@@ -15,7 +15,6 @@ import { DlError, warmupYtdlp } from './lib/dl.js';
 import { buildMoreDownloadHandlers, MORE_COMMANDS, MORE_LINK_COMMANDS, MORE_HEAVY } from './moredl.js';
 import { cmdYtSearch } from './ytsearch.js';
 import { CHARACTERS } from './animeData.js';
-import { cmdSoundSticker, cmdSoundPack } from './soundsticker.js';
 
 const PACK = '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』';
 const AUTHOR = 'Eren Bot';
@@ -36,7 +35,7 @@ const norm = (s) => s.replace(/[أإآا]/g, 'ا');
 const COMMANDS = {
     // الملصقات
     'ملصق': ['s', 'ستكر'], 'دائري': ['round'], 'سرقة': ['steal'], 'لصورة': ['toimage', 'img'], 'ايموجي': ['emoji'],
-    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'متحرك': [], 'ملصقات': [], 'ملصق_صوتي': [], 'بحث_صوتي': [],
+    'كتابة': ['ttp'], 'باك': ['stickerpack'], 'حزمة': ['pack'], 'ملصقات': [],
     // الصور
     'صور': [], 'صورة': ['image'], 'خلفية': ['wallpaper'], 'بنتريست': ['pinterest'], 'بروفايل': ['pfp'], 'انمي': ['anime'],
     'تحسين': ['enhance', 'تحسين_الصورة', 'جودة'], 'تحسين_4k': [], 'تغبيش': ['blur'], 'ابيض_اسود': ['bw'], 'ضغط': ['compress'], 'صيغة': ['convert'],
@@ -85,14 +84,11 @@ export const STICKER_SECTION = `🏷️ 𝑺𝑻𝑰𝑪𝑲𝑬𝑹𝑺  ┊  �
 ❖ 𝟎𝟐 ┊ الحزم
 ◦ 🗂️ .باك [اسم]
 ◦ 📦 .حزمة <اسم الشخصية>
-◦ 🎞️ .متحرك <اسم الشخصية>
 
-❖ 𝟎𝟑 ┊ التعديل والصوت
+❖ 𝟎𝟑 ┊ التعديل
 ◦ 😂 .ميم_ملصق <نص فوق> | <نص تحت>
 ◦ ✂️ .حذف_خلفية
 ◦ 🎨 .فلتر <النوع>
-◦ 🔊 .ملصق_صوتي
-◦ 🎧 .بحث_صوتي <اسم الشخصية>
 
 💡 أرسل الأمر مع الصورة أو رد على صورة/فيديو/ملصق.
 
@@ -621,13 +617,20 @@ const PACK_MIN = 3, PACK_MAX = 30;                 // حدود واتساب لل
 const PACK_SESSIONS = new Map();                   // محادثة|مرسل -> جلسة جمع الصور
 const PACK_IDLE = 10 * 60 * 1000;                  // تنتهي الجلسة المفتوحة بعد 10 دقائق بلا صور
 const PACK_ALBUM_WAIT = 12 * 1000;                 // وضع الألبوم: التجهيز تلقائياً بعد آخر صورة
+const BAK_MIN = 1;                                 // .باك يقبل أي عدد من 1 إلى 30
+const BAK_MAX_BYTES = 100 * 1024;                  // حد حجم الملصق الثابت في واتساب
+const BAK_EARLY = new Map();                       // صور ألبوم وصلت قبل رسالة «.باك»
+const albumIdOf = (msg) => msg.message?.messageContextInfo?.messageAssociation?.parentMessageKey?.id
+    || msg.message?.associatedChildMessage?.message?.messageContextInfo?.messageAssociation?.parentMessageKey?.id;
+const bakImage = (m) => unwrap(unwrap(m)?.associatedChildMessage?.message || m);
+const withTimeout = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('TIMEOUT')), ms); })]).finally(() => clearTimeout(t)); };
 const packKey = (from, sender) => `${from}|${sender}`;
 const packSenderOf = (sock, msg) => (msg.key.fromMe ? ((sock.user?.id || '').split(':')[0] + '@s.whatsapp.net') : (msg.key.participant || msg.key.remoteJid));
 
 function packTouch(s) {
     clearTimeout(s.idleTimer); clearTimeout(s.albumTimer);
     s.idleTimer = setTimeout(() => { if (!s.done) { s.done = true; PACK_SESSIONS.delete(s.key); } }, PACK_IDLE);
-    if (s.album && s.count >= PACK_MIN) s.albumTimer = setTimeout(() => { finishPack(s, s.c).catch(() => {}); }, PACK_ALBUM_WAIT);
+    if (s.album && s.count >= BAK_MIN) s.albumTimer = setTimeout(() => { finishPack(s, s.c).catch(() => {}); }, PACK_ALBUM_WAIT);
 }
 function packQueue(s, sock, msg, container) {
     if (s.done || s.count >= PACK_MAX) return false;
@@ -635,8 +638,14 @@ function packQueue(s, sock, msg, container) {
     packTouch(s);
     s.chain = s.chain.then(async () => {
         try {
-            const buf = await downloadMediaMessage({ key: msg.key, message: container }, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
-            s.stickers.push(await makeSticker(buf, StickerTypes.FULL, { pack: s.name, author: AUTHOR, quality: 70 }));
+            const get = () => withTimeout(downloadMediaMessage({ key: msg.key, message: container }, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }), 60000);
+            const buf = await get().catch(get);   // محاولة ثانية إذا فشل التنزيل أو علق
+            let st;
+            for (const quality of [70, 45, 25, 10]) {
+                st = await withTimeout(makeSticker(buf, StickerTypes.FULL, { pack: s.name, author: AUTHOR, quality }), 60000);
+                if (st.length <= BAK_MAX_BYTES) break;
+            }
+            s.stickers.push(st);
             try { await sock.sendMessage(msg.key.remoteJid, { react: { text: '✅', key: msg.key } }); } catch (e) {}
         } catch (e) { s.count--; logErr('باك-صورة', e); }
     });
@@ -645,13 +654,20 @@ function packQueue(s, sock, msg, container) {
 }
 // يُستدعى لكل رسالة واردة: يجمع الصور المرسلة أثناء وجود جلسة «.باك» مفتوحة
 export function collectPackImages(sock, messages) {
+    for (const msg of messages || []) {
+        const album = msg?.message && albumIdOf(msg);
+        if (!album || !bakImage(msg.message)?.imageMessage) continue;
+        const list = BAK_EARLY.get(album) || [];
+        if (!list.length) setTimeout(() => BAK_EARLY.delete(album), 2 * 60 * 1000).unref?.();
+        if (list.length < PACK_MAX) BAK_EARLY.set(album, [...list, msg]);
+    }
     if (!PACK_SESSIONS.size) return;
     for (const msg of messages || []) {
         try {
             if (!msg?.message || !msg.key?.remoteJid) continue;
             const id = String(msg.key.id || '');
             if (msg.key.fromMe && (id.startsWith('BAE5') || id.startsWith('3EB0'))) continue;   // رسائل البوت نفسه
-            const own = unwrap(msg.message);
+            const own = bakImage(msg.message);
             if (!own?.imageMessage) continue;
             if (String(own.imageMessage.caption || '').trim().startsWith('.')) continue;          // الصورة المرفقة بأمر يعالجها الأمر نفسه
             const s = PACK_SESSIONS.get(packKey(msg.key.remoteJid, packSenderOf(sock, msg)));
@@ -667,23 +683,20 @@ async function finishPack(s, c) {
     clearTimeout(s.albumTimer);
     try {
         await s.chain;
-        if (s.stickers.length < PACK_MIN) {
-            return await c.reply(`⚠️ الحزمة تحتاج ${PACK_MIN} صور على الأقل (وصلني ${s.stickers.length}). أرسل المزيد ثم اكتب \`.باك تم\``);
+        if (s.stickers.length < BAK_MIN) {
+            return await c.reply(`⚠️ الحزمة تحتاج ${BAK_MIN} صور على الأقل (وصلني ${s.stickers.length}). أرسل المزيد ثم اكتب \`.باك تم\``);
         }
         if (PACK_BUSY.has(c.from)) return await c.reply('⏳ توجد حزمة قيد الإرسال في هذه المحادثة، انتظر حتى تنتهي.');
         s.done = true; clearTimeout(s.idleTimer); PACK_SESSIONS.delete(s.key);
         PACK_BUSY.add(c.from);
         try {
             const stickers = s.stickers;
-            await c.reply(`╭━━━〔 📦 〕━━━╮\n『 ${s.name} 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n〔 ✅ 〕 تم تجهيز ${stickers.length} ملصق\n〔 📤 〕 جاري إرسال الحزمة...`);
-            if (await sendNativePack(c, { title: s.name, author: AUTHOR, animated: false, stickers })) return;
-            let sent = 0;
-            for (const st of stickers) {
-                try { await c.sock.sendMessage(c.from, { sticker: st }); sent++; } catch (e) { logErr('إرسال-ملصق', e); }
-                await sleep(700);
+            await c.reply(`╭━━━〔 📦 〕━━━╮\n『 ${s.name} 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n〔 ✅ 〕 تم تجهيز ${stickers.length} ملصق\n〔 📤 〕 جاري إرسال الحزمة...`).catch((e) => logErr('باك-رد', e));
+            for (let i = 0; i < 3; i++) {   // حزمة دائماً: لا نرسل ملصقات منفردة
+                if (await sendNativePack(c, { title: s.name, author: AUTHOR, animated: false, stickers })) return;
+                await sleep(3000);
             }
-            if (!sent) return await c.reply('❌ تعذر إرسال الحزمة، حاول مرة أخرى.');
-            await c.reply(`✅ تم إرسال ${sent} ملصق من حزمة (${s.name}).`);
+            await c.reply('❌ تعذر إرسال الحزمة، حاول مرة أخرى.');
         } finally { PACK_BUSY.delete(c.from); }
     } finally { s.finishing = false; }
 }
@@ -701,20 +714,27 @@ async function cmdPackImages(c) {
         s.done = true; clearTimeout(s.idleTimer); clearTimeout(s.albumTimer); PACK_SESSIONS.delete(key);
         return c.reply('🗑️ تم إلغاء الحزمة.');
     }
-    const t = getTarget(c, ['imageMessage']);                       // صورة مرفقة بالأمر أو رد على صورة
-    const attached = !!unwrap(c.msg.message)?.imageMessage;          // صورة مرفقة بالأمر نفسه = وضع الألبوم
+    const own = bakImage(c.msg.message);
+    const t = own?.imageMessage ? { container: own } : getTarget(c, ['imageMessage']);                       // صورة مرفقة بالأمر أو رد على صورة
+    const attached = !!own?.imageMessage;          // صورة مرفقة بالأمر نفسه = وضع الألبوم
     if (!s) {
         s = { key, name: (arg || PACK).slice(0, 60), stickers: [], seen: new Set(), count: 0, chain: Promise.resolve(), done: false, finishing: false, album: attached, c };
         PACK_SESSIONS.set(key, s);
         packTouch(s);
-        if (attached) await c.reply(`📥 جاري استلام الصور لحزمة (${s.name})...\nسأجهّز الحزمة تلقائياً بعد وصول آخر صورة، أو اكتب \`.باك تم\` (الحد الأقصى ${PACK_MAX} صورة).`);
-        else await c.reply(`╭━━━〔 📦 〕━━━╮\n『 ${s.name} 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n〔 📥 〕 أرسل الآن صورك (من ${PACK_MIN} إلى ${PACK_MAX} صورة)\n〔 ✅ 〕 ثم اكتب \`.باك تم\` لإنشاء الحزمة\n〔 ❌ 〕 للإلغاء: \`.باك الغاء\``);
+        if (attached) await c.reply(`📥 جاري استلام الصور لحزمة (${s.name})...\nسأجهّز الحزمة تلقائياً بعد وصول آخر صورة، أو اكتب \`.باك تم\` (الحد الأقصى ${PACK_MAX} صورة).`).catch((e) => logErr('باك-رد', e));
+        else await c.reply(`╭━━━〔 📦 〕━━━╮\n『 ${s.name} 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n〔 📥 〕 أرسل الآن صورك (من ${BAK_MIN} إلى ${PACK_MAX} صورة)\n〔 ✅ 〕 ثم اكتب \`.باك تم\` لإنشاء الحزمة\n〔 ❌ 〕 للإلغاء: \`.باك الغاء\``).catch((e) => logErr('باك-رد', e));
     } else if (!t) {
         return c.reply(`📥 جلسة الحزمة (${s.name}) مفتوحة: وصلني ${s.count} صورة.\nأرسل المزيد (حتى ${PACK_MAX}) ثم اكتب \`.باك تم\` أو \`.باك الغاء\`.`);
     }
     if (t) {
         const id = String(c.msg.key.id || '');
         if (!s.seen.has(id)) { s.seen.add(id); if (!packQueue(s, c.sock, c.msg, t.container)) await c.reply(`⚠️ وصلت الحد الأقصى ${PACK_MAX} صورة.`); }
+    }
+    for (const m of BAK_EARLY.get(albumIdOf(c.msg)) || []) {
+        const id = String(m.key.id || '');
+        if (m.key.remoteJid !== c.from || packSenderOf(c.sock, m) !== c.sender || s.seen.has(id)) continue;
+        s.seen.add(id);
+        packQueue(s, c.sock, m, bakImage(m.message));
     }
 }
 
@@ -922,280 +942,6 @@ async function cmdCharPack(c) {
         if (stickers.length < PACK_MIN) return await c.reply(`❌ لم أجد ملصقات كافية للشخصية (${name}). جرّب كتابة الاسم بالإنجليزية أو اسماً آخر.`);
         await c.reply(`〔 ✅ 〕 تم تجهيز ${stickers.length} ملصق\n〔 📤 〕 جاري إرسال الحزمة...`);
         if (await sendNativePack(c, { title, author: AUTHOR, animated: false, stickers })) return;
-        let sent = 0;
-        for (const st of stickers) {
-            try { await c.sock.sendMessage(c.from, { sticker: st }); sent++; } catch (e) { logErr('إرسال-ملصق', e); }
-            await sleep(700);
-        }
-        if (!sent) return await c.reply('❌ تعذر إرسال الحزمة، حاول مرة أخرى.');
-        await c.reply(`✅ تم إرسال ${sent} ملصق من حزمة (${title}).`);
-    } finally { PACK_BUSY.delete(c.from); }
-}
-
-// ----- .متحرك <اسم الشخصية> : نفس تنفيذ .حزمة لكن بملصقات متحركة (GIF الشخصية من tenor.com تُحوَّل إلى ملصقات متحركة)
-const ANIM_MAX_BYTES = 500 * 1024;                  // حد حجم الملصق المتحرك في واتساب
-const ANIM_FALLBACK_BYTES = 900 * 1024;
-const TENOR_V1_KEY = process.env.TENOR_API_KEY || 'LIVDSRZULELA';
-
-// تحويل رابط tenor إلى صيغة GIF كاملة الحجم (آخر حرف بعد AAAA يحدد الصيغة: C = gif كامل)
-const tenorFullGif = (u) => u.replace(/(AAAA)[A-Za-z0-9](\/)/, '$1C$2');
-const tenorId = (u) => (u.match(/tenor\.com\/(?:m\/)?([A-Za-z0-9_-]+?)AAAA[A-Za-z0-9]\//) || [])[1] || u;
-
-// المصدر الأول: واجهة tenor (نتائج منظمة وأكثر عدداً)
-async function tenorApiSearch(q, limit = 50) {
-    const j = await httpJson(`https://g.tenor.com/v1/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(TENOR_V1_KEY)}&limit=${limit}&contentfilter=medium&media_filter=minimal`, { timeout: 25000 });
-    const out = [];
-    for (const r of (j?.results || [])) {
-        const m = r?.media?.[0] || {};
-        const urls = [m.mp4?.url, m.gif?.url, m.tinygif?.url].filter(Boolean);
-        if (urls.length) out.push({ id: r.id || urls[0], urls });
-    }
-    return out;
-}
-// المصدر الاحتياطي: قراءة روابط GIF من صفحة البحث في tenor.com نفسها
-async function tenorPageSearch(q) {
-    const slug = q.trim().toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, '-').replace(/^-+|-+$/g, '');
-    const html = (await (await http(`https://tenor.com/search/${encodeURIComponent(slug)}-gifs`, { timeout: 25000, headers: { 'Accept-Language': 'en-US,en;q=0.9' } })).text()).replace(/\\\//g, '/');
-    const out = [], seen = new Set();
-    for (const m of html.matchAll(/https:\/\/media\d*\.tenor\.com\/[^"'\s<>\\]+?\.gif/g)) {
-        const id = tenorId(m[0]);
-        if (seen.has(id)) continue;
-        seen.add(id);
-        out.push({ id, urls: [tenorFullGif(m[0]), m[0]] });
-    }
-    return out;
-}
-
-// تحويل ملف GIF/MP4 إلى ملصق متحرك بحجم مناسب (يقلّل الجودة/المدة تلقائياً حتى يدخل في حد الحجم)
-async function animToSticker(buf, title) {
-    const id = uid();
-    const inp = path.join(TMP, `an_in_${id}.bin`), mid = path.join(TMP, `an_mid_${id}.mp4`);
-    fs.writeFileSync(inp, buf);
-    let best = null;
-    try {
-        for (const { q, t, fps } of [{ q: 50, t: 5, fps: 15 }, { q: 35, t: 4, fps: 12 }, { q: 20, t: 3, fps: 10 }, { q: 10, t: 3, fps: 8 }]) {
-            rm(mid);
-            await run(FFMPEG, ['-y', '-v', 'error', '-i', inp, '-t', String(t), '-an', '-vf', `fps=${fps},scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', mid], 60000);
-            const st = await makeSticker(fs.readFileSync(mid), StickerTypes.FULL, { pack: title, author: AUTHOR, quality: q });
-            if (!isWebp(st)) continue;
-            if (st.length <= ANIM_MAX_BYTES) return st;
-            if (!best || st.length < best.length) best = st;
-        }
-    } finally { rm(inp, mid); }
-    return best && best.length <= ANIM_FALLBACK_BYTES ? best : null;
-}
-
-async function charAnimFromTenor(keywords, title) {
-    const items = [], seen = new Set();
-    const add = (list) => { for (const it of list) { if (it && !seen.has(it.id)) { seen.add(it.id); items.push(it); } } };
-    for (const kw of keywords) {
-        try { add(await tenorApiSearch(kw)); } catch (e) { logErr('متحرك-tenor-api', e); }
-        if (items.length < CHAR_PACK_SIZE * 2) { try { add(await tenorPageSearch(kw)); } catch (e) { logErr('متحرك-tenor-صفحة', e); } }
-        if (items.length >= CHAR_PACK_SIZE * 2) break;
-    }
-    const out = [];
-    for (let i = 0; i < items.length && out.length < CHAR_PACK_SIZE; i += 6) {
-        const got = await mapLimit(items.slice(i, i + 6), 3, async (it) => {
-            for (const u of it.urls) {
-                try {
-                    const { buf } = await httpBuffer(u, 8 * 1024 * 1024, { timeout: 30000 });
-                    const st = await animToSticker(buf, title);
-                    if (st) return st;
-                } catch (e) { /* نجرب الرابط التالي */ }
-            }
-            return null;
-        });
-        for (const st of got) { if (st && out.length < CHAR_PACK_SIZE) out.push(st); }
-    }
-    return out;
-}
-
-// المصدر الثاني: Sticker.ly (حزم ملصقات متحركة جاهزة بصيغة واتساب webp - الأجمل والأسرع)
-async function stickerlyAnimSearch(keyword) {
-    const res = await http('https://api.sticker.ly/v4/stickerPack/smartSearch', {
-        method: 'POST', timeout: 25000,
-        headers: { 'User-Agent': STICKERLY_UA, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keyword, enabledKeywordSearch: true, filter: { extendSearchResult: false, onlyAnimated: true, onlyStatic: false } })
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const j = await res.json();
-    return (j?.result?.stickerPacks || []).filter((p) => p && p.isAnimated && p.resourceUrlPrefix && Array.isArray(p.resourceFiles) && p.resourceFiles.length);
-}
-const isAnimWebp = (b) => isWebp(b) && b.includes('ANIM');
-async function charAnimFromStickerly(keywords) {
-    const seenPacks = new Set(), packs = [];
-    for (const kw of keywords) {
-        try {
-            for (const p of await stickerlyAnimSearch(kw)) { if (!seenPacks.has(p.packId)) { seenPacks.add(p.packId); packs.push(p); } }
-        } catch (e) { logErr('متحرك-stickerly', e); }
-        if (packs.length >= 6) break;
-    }
-    const toks = keywords.flatMap((k) => k.toLowerCase().split(/\s+/)).filter((t) => t.length >= 3 && !/[\u0600-\u06FF]/.test(t));
-    let list = packs;
-    if (toks.length) list = packs.filter((p) => { const hay = `${p.name || ''} ${p.authorName || ''} ${(p.tags || []).join(' ')}`.toLowerCase(); return toks.some((t) => hay.includes(t)); });
-    if (!list.length) return [];
-    list.sort((a, b) => (Math.min(b.resourceFiles.length, CHAR_PACK_SIZE) - Math.min(a.resourceFiles.length, CHAR_PACK_SIZE)) || ((b.exportCount || b.viewCount || 0) - (a.exportCount || a.viewCount || 0)));
-    const urls = [], seen = new Set();
-    for (const p of list.slice(0, 4)) {
-        for (const f of p.resourceFiles) {
-            const u = p.resourceUrlPrefix + f;
-            if (!seen.has(u)) { seen.add(u); urls.push(u); }
-        }
-        if (urls.length >= CHAR_PACK_SIZE + 10) break;
-    }
-    const got = await mapLimit(urls.slice(0, CHAR_PACK_SIZE + 10), 6, async (u) => {
-        const { buf } = await httpBuffer(u, ANIM_MAX_BYTES, { timeout: 30000 });
-        return isAnimWebp(buf) ? buf : null;
-    });
-    return got.filter(Boolean).slice(0, CHAR_PACK_SIZE);
-}
-
-// المصدر الثالث: Giphy (GIF وملصقات الشخصية - تحويلها إلى ملصقات متحركة)
-const GIPHY_KEY = process.env.GIPHY_API_KEY || 'dc6zaTOxFJmzC';
-async function giphyApiSearch(q) {
-    const out = [];
-    for (const kind of ['gifs', 'stickers']) {
-        try {
-            const j = await httpJson(`https://api.giphy.com/v1/${kind}/search?api_key=${encodeURIComponent(GIPHY_KEY)}&q=${encodeURIComponent(q)}&limit=50&rating=pg-13`, { timeout: 25000 });
-            for (const r of (j?.data || [])) {
-                const im = r.images || {};
-                const urls = [im.original_mp4?.mp4, im.fixed_height?.mp4, im.original?.url, im.fixed_height?.url].filter(Boolean);
-                if (urls.length) out.push({ id: r.id, urls });
-            }
-        } catch (e) { logErr('متحرك-giphy-api', e); }
-    }
-    return out;
-}
-async function giphyPageSearch(q) {
-    const slug = q.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    const html = (await (await http(`https://giphy.com/search/${encodeURIComponent(slug)}`, { timeout: 25000, headers: { 'Accept-Language': 'en-US,en;q=0.9' } })).text()).replace(/\\\//g, '/');
-    const out = [], seen = new Set();
-    for (const m of html.matchAll(/https:\/\/media\d*\.giphy\.com\/media\/(?:v1\.[A-Za-z0-9=_-]+\/)?([A-Za-z0-9]+)\//g)) {
-        if (seen.has(m[1])) continue;
-        seen.add(m[1]);
-        out.push({ id: m[1], urls: [`https://media.giphy.com/media/${m[1]}/giphy.mp4`, `https://media.giphy.com/media/${m[1]}/giphy.gif`] });
-    }
-    return out;
-}
-async function charAnimFromGiphy(keywords, title) {
-    const items = [], seen = new Set();
-    const add = (list) => { for (const it of list) { if (it && !seen.has(it.id)) { seen.add(it.id); items.push(it); } } };
-    for (const kw of keywords) {
-        try { add(await giphyApiSearch(kw)); } catch (e) { logErr('متحرك-giphy', e); }
-        if (items.length < CHAR_PACK_SIZE * 2) { try { add(await giphyPageSearch(kw)); } catch (e) { logErr('متحرك-giphy-صفحة', e); } }
-        if (items.length >= CHAR_PACK_SIZE * 2) break;
-    }
-    const out = [];
-    for (let i = 0; i < items.length && out.length < CHAR_PACK_SIZE; i += 6) {
-        const got = await mapLimit(items.slice(i, i + 6), 3, async (it) => {
-            for (const u of it.urls) {
-                try {
-                    const { buf } = await httpBuffer(u, 8 * 1024 * 1024, { timeout: 30000 });
-                    const st = await animToSticker(buf, title);
-                    if (st) return st;
-                } catch (e) { /* نجرب الرابط التالي */ }
-            }
-            return null;
-        });
-        for (const st of got) { if (st && out.length < CHAR_PACK_SIZE) out.push(st); }
-    }
-    return out;
-}
-
-// ---- مصادر إضافية للملصقات المتحركة (أي موقع يعطي GIF يصلح: نحمّله ثم نحوّله لملصق متحرك)
-async function animFromItems(items, title, label) {
-    const out = [];
-    let tried = 0, failed = 0, lastErr = '';
-    for (let i = 0; i < items.length && out.length < CHAR_PACK_SIZE; i += 6) {
-        const got = await mapLimit(items.slice(i, i + 6), 3, async (it) => {
-            tried++;
-            for (const u of it.urls) {
-                try {
-                    const { buf } = await httpBuffer(u, 10 * 1024 * 1024, { timeout: 30000, headers: { Referer: new URL(u).origin + '/' } });
-                    const st = await animToSticker(buf, title);
-                    if (st) return st;
-                } catch (e) { lastErr = e?.message || String(e); }
-            }
-            failed++;
-            return null;
-        });
-        for (const st of got) { if (st && out.length < CHAR_PACK_SIZE) out.push(st); }
-    }
-    console.error(`[متحرك] ${label}: روابط=${items.length} جُرّب=${tried} فشل=${failed} نجح=${out.length}${lastErr ? ' آخر خطأ: ' + lastErr : ''}`);
-    return out;
-}
-
-// Tenor v2 (مفتاح عام) كبديل لواجهة v1 المتوقفة
-const TENOR_V2_KEY = process.env.TENOR_V2_KEY || 'AIzaSyAyimkuYQYF_FXVALexPuGQctUWRURdCYQ';
-async function charAnimFromTenorV2(keywords, title) {
-    const items = [], seen = new Set();
-    for (const kw of keywords) {
-        try {
-            const j = await httpJson(`https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(kw)}&key=${encodeURIComponent(TENOR_V2_KEY)}&client_key=islamic_bot&limit=50&media_filter=gif,tinygif,mp4`, { timeout: 25000 });
-            for (const r of (j?.results || [])) {
-                const f = r.media_formats || {};
-                const urls = [f.mp4?.url, f.gif?.url, f.tinygif?.url].filter(Boolean);
-                if (urls.length && !seen.has(r.id)) { seen.add(r.id); items.push({ id: r.id, urls }); }
-            }
-        } catch (e) { logErr('متحرك-tenor-v2', e); }
-        if (items.length >= CHAR_PACK_SIZE * 2) break;
-    }
-    return items.length ? await animFromItems(items, title, 'TenorV2') : [];
-}
-
-// Bing: بحث صور GIF المتحركة فقط (يعمل مع أي موقع، ولا يحتاج مفتاحاً)
-async function charAnimFromBing(keywords, title) {
-    const urls = [], seen = new Set();
-    for (const kw of keywords) {
-        for (const q of [`${kw} gif`, `${kw} anime gif`, `${kw} animated`]) {
-            try {
-                const res = await http(`https://www.bing.com/images/async?q=${encodeURIComponent(q)}&first=0&count=50&mmasync=1&adlt=off&qft=${encodeURIComponent('+filterui:photo-animatedgif')}`, { timeout: 25000, headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
-                if (!res.ok) throw new Error('HTTP ' + res.status);
-                const html = await res.text();
-                for (const m of html.matchAll(/murl&quot;:&quot;(https?:.+?)&quot;/g)) {
-                    const u = m[1].replace(/&amp;/g, '&');
-                    if (/\.gif(\?|$)/i.test(u) && !seen.has(u)) { seen.add(u); urls.push(u); }
-                }
-            } catch (e) { logErr('متحرك-bing', e); }
-            if (urls.length >= CHAR_PACK_SIZE * 3) break;
-        }
-        if (urls.length >= CHAR_PACK_SIZE * 3) break;
-    }
-    return urls.length ? await animFromItems(urls.map((u) => ({ id: u, urls: [u] })), title, 'Bing') : [];
-}
-
-async function cmdAnimPack(c) {
-    const name = c.args.replace(/\s+/g, ' ').trim().slice(0, 60);
-    if (!name) return c.reply('📌 اكتب اسم الشخصية بعد الأمر.\nمثال: `.متحرك ايرين` أو `.متحرك Eren Yeager`');
-    if (PACK_BUSY.has(c.from)) return c.reply('⏳ توجد حزمة قيد الإرسال في هذه المحادثة، انتظر حتى تنتهي.');
-    PACK_BUSY.add(c.from);
-    try {
-        await c.reply(`╭━━━〔 🎞️ 〕━━━╮\n『 ${name} 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n〔 🔎 〕 جاري البحث عن ملصقات متحركة للشخصية وتجهيز الحزمة...`);
-        // الأسماء العربية تُترجم للإنجليزية لأن tenor يبحث بالإنجليزية غالباً
-        const keywords = [name];
-        if (/[\u0600-\u06FF]/.test(name)) {
-            try { const en = (await gtranslate(name, 'en')).text.trim(); if (en && en.toLowerCase() !== name.toLowerCase()) keywords.unshift(en); } catch (e) { /* نكمل بالاسم الأصلي */ }
-        }
-        const title = (keywords[0] || name).slice(0, 60);
-        // نجرب المصادر بالترتيب: أول مصدر يعطي 20 ملصقاً متحركاً أو أكثر نعتمده، وإلا نحتفظ بأفضل نتيجة
-        const ANIM_SOURCES = [
-            ['Sticker.ly', () => charAnimFromStickerly(keywords)],
-            ['Tenor', () => charAnimFromTenor(keywords, title)],
-            ['Giphy', () => charAnimFromGiphy(keywords, title)],
-            ['TenorV2', () => charAnimFromTenorV2(keywords, title)],
-            ['Bing', () => charAnimFromBing(keywords, title)]
-        ];
-        let stickers = [];
-        for (const [label, fn] of ANIM_SOURCES) {
-            let r = [];
-            try { r = await fn(); } catch (e) { logErr('متحرك-' + label, e); }
-            console.error(`[متحرك] المصدر ${label}: ${r.length} ملصق للبحث (${keywords.join(' | ')})`);
-            if (r.length > stickers.length) stickers = r;
-            if (stickers.length >= 20) break;
-        }
-        if (stickers.length < PACK_MIN) return await c.reply(`❌ لم أجد ملصقات متحركة كافية للشخصية (${name}). جرّب كتابة الاسم بالإنجليزية أو اسماً آخر.`);
-        await c.reply(`〔 ✅ 〕 تم تجهيز ${stickers.length} ملصق متحرك\n〔 📤 〕 جاري إرسال الحزمة...`);
-        if (await sendNativePack(c, { title, author: AUTHOR, animated: true, stickers })) return;
         let sent = 0;
         for (const st of stickers) {
             try { await c.sock.sendMessage(c.from, { sticker: st }); sent++; } catch (e) { logErr('إرسال-ملصق', e); }
@@ -2043,10 +1789,9 @@ async function cmdPersona(c) {
 
 // ---------------------------------------------------------------- الموزّع
 const COOLDOWN = new Map();
-const HEAVY = new Set(['بحث_يوت', 'حزمة', 'متحرك', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'بحث_تيك', 'كلمات', 'لصوت']);
+const HEAVY = new Set(['بحث_يوت', 'حزمة', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'بحث_تيك', 'كلمات', 'لصوت']);
 for (const n of MORE_HEAVY) HEAVY.add(n);
 HEAVY.add('اكتب');
-HEAVY.add('ملصق_صوتي'); HEAVY.add('بحث_صوتي');
 let running = 0;
 // أوامر فيها تحميل/تحضير: يظهر لها عدّاد تقدم حي حتى يجهز الطلب
 const PROGRESS = new Set(['تخيل']);
@@ -2062,9 +1807,7 @@ async function sendSection(c, text) {
 const HANDLERS = {
     'صور': (c) => sendSection(c, IMAGE_SECTION), 'ملصقات': (c) => sendSection(c, STICKER_SECTION), 'تحميل': (c) => sendSection(c, DOWNLOAD_SECTION), 'بحث_يوت': dlSafe((c) => cmdYtSearch(c, quotedText(c))), 'ذكاء': (c) => sendSection(c, AI_SECTION),
     'ملصق': (c) => cmdSticker(c, 'ملصق'), 'دائري': (c) => cmdSticker(c, 'دائري'),
-    'ملصق_صوتي': (c) => cmdSoundSticker(c, { getTarget, download, makeSticker: (b, quality) => makeSticker(b, StickerTypes.DEFAULT, { quality }) }),
-    'بحث_صوتي': (c) => cmdSoundPack(c, { makeSticker: (b, quality) => makeSticker(b, StickerTypes.DEFAULT, { quality }), translate: gtranslate, busy: PACK_BUSY }),
-    'سرقة': cmdSteal, 'لصورة': cmdToImage, 'ايموجي': cmdEmoji, 'كتابة': cmdText, 'باك': cmdPackImages, 'حزمة': cmdCharPack, 'متحرك': cmdAnimPack, 
+    'سرقة': cmdSteal, 'لصورة': cmdToImage, 'ايموجي': cmdEmoji, 'كتابة': cmdText, 'باك': cmdPackImages, 'حزمة': cmdCharPack, 
     'صورة': (c) => cmdImageSearch(c, 'صورة'), 'بنتريست': (c) => cmdImageSearch(c, 'بنتريست'), 'خلفية': (c) => cmdImageSearch(c, 'خلفية'), 'بروفايل': (c) => cmdImageSearch(c, 'بروفايل'),
     'انمي': cmdAnimeImg, 'تحسين': cmdEnhance, 'تحسين_4k': cmdEnhance4k, 'تغبيش': cmdBlur, 'ابيض_اسود': cmdBW, 'ضغط': cmdCompress, 'صيغة': cmdFormat,
     'قراءة': cmdOCR, 'ترجمة_صورة': cmdOCRTranslate, 'صورتي': cmdMyAvatar, 'صورته': cmdAvatar,
