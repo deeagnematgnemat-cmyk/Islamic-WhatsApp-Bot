@@ -2,6 +2,7 @@
 // مواقيت الصلاة لجميع دول العالم (الأردن بطريقة وزارة الأوقاف الأردنية) • حاسبة • تاريخ هجري/ميلادي • عملات • طقس
 // عمري • زخرفة • QR • اختصار روابط • باسورد • قرعة • تصويت • تذكير
 import crypto from 'crypto';
+import { gifMedia } from './gifform.js';
 import fs from 'fs';
 import axios from 'axios';
 import QRCode from 'qrcode';
@@ -761,7 +762,7 @@ async function sendSection(c, text) {
     let pp;
     try { pp = await c.getUserProfilePic(c.sock, c.sender); } catch (e) {}
     if (await sendSectionWithButtons(c.sock, c.from, text, pp, c.sender)) return;
-    try { await c.sock.sendMessage(c.from, { image: { url: pp }, caption: text, mentions: [c.sender] }); }
+    try { await c.sock.sendMessage(c.from, { ...(await gifMedia({ url: pp })), caption: text, mentions: [c.sender] }); }
     catch (e) { await c.sock.sendMessage(c.from, { text, mentions: [c.sender] }); }
 }
 
