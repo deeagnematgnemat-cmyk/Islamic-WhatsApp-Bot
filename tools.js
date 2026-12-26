@@ -456,6 +456,18 @@ async function cmdCurrency(c) {
     await c.reply(`💱 *تحويل العملات*\n\n${CUR_FLAG[from] || ''} ${f(amount)} ${from}\n⬇️\n${CUR_FLAG[to] || ''} *${f(out)} ${to}*\n\n📊 السعر: 1 ${from} = ${f(rate)} ${to}\n🕒 آخر تحديث: ${upd ? upd.replace(/\s\+0000$/, ' UTC') : 'غير متوفر'}\nℹ️ أسعار السوق المتوسطة وليست أسعار البنوك أو الصرافة.`);
 }
 
+// ---------------------------------------------------------------- ويكيبيديا
+async function cmdWikipedia(c) {
+    if (!c.args) throw friendly('📌 الاستخدام: `.ويكيبيديا <الموضوع>`');
+    const url = `https://ar.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=1&gsrsearch=${encodeURIComponent(c.args)}&prop=extracts|info&exintro=1&explaintext=1&inprop=url`;
+    let d;
+    try { d = (await http(url)).data; } catch (e) { throw friendly('❌ تعذر الاتصال بويكيبيديا الآن.'); }
+    const page = Object.values(d?.query?.pages || {})[0];
+    if (!page?.extract) throw friendly('❌ لم أجد مقالاً عن هذا الموضوع.');
+    const text = page.extract.length > 900 ? `${page.extract.slice(0, 900).replace(/\s+\S*$/, '')}…` : page.extract;
+    await c.reply(`📚 *${page.title}*\n\n${text}\n\n🔗 ${page.fullurl}`);
+}
+
 // ---------------------------------------------------------------- الطقس
 const WMO = { 0: '☀️ صافٍ', 1: '🌤️ غالباً صافٍ', 2: '⛅ غائم جزئياً', 3: '☁️ غائم', 45: '🌫️ ضباب', 48: '🌫️ ضباب كثيف', 51: '🌦️ رذاذ خفيف', 53: '🌦️ رذاذ', 55: '🌦️ رذاذ كثيف', 56: '🌧️ رذاذ متجمد', 57: '🌧️ رذاذ متجمد كثيف', 61: '🌧️ مطر خفيف', 63: '🌧️ مطر', 65: '🌧️ مطر غزير', 66: '🌧️ مطر متجمد', 67: '🌧️ مطر متجمد غزير', 71: '🌨️ ثلج خفيف', 73: '❄️ ثلج', 75: '❄️ ثلج كثيف', 77: '❄️ حبيبات ثلج', 80: '🌦️ زخات مطر خفيفة', 81: '🌧️ زخات مطر', 82: '⛈️ زخات مطر غزيرة', 85: '🌨️ زخات ثلج', 86: '❄️ زخات ثلج كثيفة', 95: '⛈️ عاصفة رعدية', 96: '⛈️ عاصفة رعدية مع برد', 99: '⛈️ عاصفة رعدية مع برد كثيف' };
 async function cmdWeather(c) {
@@ -748,6 +760,7 @@ export const TOOLS_SECTION = `🧰 𝑻𝑶𝑶𝑳𝑺  ┊  ⋆｡˚ ❀ قِ�
 ◦ 🔐 .باسورد [الطول]
 ◦ 🧭 .القبلة [دولة] [مدينة]
 ◦ 📝 .ملاحظة <نص> | .ملاحظاتي | .ملاحظاتي حذف 2
+◦ 📚 .ويكيبيديا <الموضوع>
 
 ❖ 𝟎𝟓 ┊ للمجموعات
 ◦ 🎲 .قرعة
@@ -768,7 +781,7 @@ const COMMANDS = {
     'حاسبة': ['calc'], 'تاريخ': ['date', 'هجري'], 'عملة': ['currency', 'عملات'], 'طقس': ['weather'], 'عمري': ['age'],
     'زخرفة': ['زخرفه', 'font'], 'qr': ['باركود'], 'اختصار': ['short'], 'باسورد': ['pass', 'password'],
     'قرعة': ['pick', 'قرعه'], 'تصويت': ['poll', 'استفتاء'], 'تذكير': ['remind', 'ذكرني'],
-    'قبلة': ['قبله', 'qibla'], 'ملاحظة': ['ملاحظه', 'note'], 'ملاحظاتي': ['notes'], 'ذهب': ['gold', 'الذهب']
+    'قبلة': ['قبله', 'qibla'], 'ملاحظة': ['ملاحظه', 'note'], 'ملاحظاتي': ['notes'], 'ذهب': ['gold', 'الذهب'], 'ويكيبيديا': []
 };
 const CANON = {};
 for (const [name, aliases] of Object.entries(COMMANDS)) {
@@ -798,9 +811,9 @@ const HANDLERS = {
     'الادوات': (c) => sendSection(c, TOOLS_SECTION),
     'مواقيت': cmdPrayer, 'دول': cmdCountries, 'حاسبة': cmdCalc, 'تاريخ': cmdDate, 'عملة': cmdCurrency, 'طقس': cmdWeather, 'عمري': cmdAge,
     'زخرفة': cmdFont, 'qr': cmdQR, 'اختصار': cmdShorten, 'باسورد': cmdPassword, 'قرعة': cmdPick, 'تصويت': cmdPoll, 'تذكير': cmdRemind,
-    'قبلة': cmdQibla, 'ملاحظة': cmdNoteAdd, 'ملاحظاتي': cmdNotesList, 'ذهب': cmdGold
+    'قبلة': cmdQibla, 'ملاحظة': cmdNoteAdd, 'ملاحظاتي': cmdNotesList, 'ذهب': cmdGold, 'ويكيبيديا': cmdWikipedia
 };
-const NET_CMDS = new Set(['مواقيت', 'عملة', 'طقس', 'اختصار', 'qr', 'قبلة', 'ذهب']);
+const NET_CMDS = new Set(['مواقيت', 'عملة', 'طقس', 'اختصار', 'qr', 'قبلة', 'ذهب', 'ويكيبيديا']);
 const COOLDOWN = new Map();
 
 const TOOL_FORMS = {
@@ -817,6 +830,7 @@ const TOOL_FORMS = {
     'زخرفة': ['✍️', 'الزخرفة'],
     'ملاحظة': ['📝', 'الملاحظات'],
     'ملاحظاتي': ['🗒️', 'ملاحظاتي'],
+    'ويكيبيديا': ['📚', 'ويكيبيديا'],
 };
 
 export async function handleToolsCommand(ctx) {
