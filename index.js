@@ -1653,7 +1653,7 @@ function enableChannelForward(sock) {
     const origSend = sock.sendMessage.bind(sock);
     sock.sendMessage = async (jid, content, options) => {
         try {
-            if (content && typeof content === 'object' && typeof jid === 'string' && !jid.endsWith('@newsletter') && jid !== 'status@broadcast' && !NO_FWD_KEYS.some(k => k in content)) {
+            if (content && typeof content === 'object' && typeof jid === 'string' && jid.endsWith('@g.us') && !NO_FWD_KEYS.some(k => k in content)) {
                 const ch = channelFwdInfo || await Promise.race([getChannelFwdInfo(sock), new Promise(r => setTimeout(() => r(null), 2500))]);
                 if (ch) {
                     content = {
