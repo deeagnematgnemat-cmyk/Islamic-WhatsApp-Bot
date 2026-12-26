@@ -9,7 +9,7 @@ const DATA_FILES = [
     'bot_data.json', 'user_msgs.json', 'marriages.json', 'marriage_media.json', 'group_welcome.json', 'group_extra.json',
     'group_fun.json', 'group_detect.json', 'group_bots.json', 'banned_words.json', 'tasbeeh.json', 'khatma.json',
     'islamic_reminders.json', 'reminders.json', 'notes.json', 'subbots.json', 'subbots_settings.json', 'subbots_max.json',
-    'subbots_pause.json', 'subbots_stopped_groups.json', 'install_stopped.json', 'database/emergency.json',
+    'subbots_pause.json', 'subbots_stopped_groups.json', 'install_stopped.json', 'database/emergency.json', 'database/guilds.json',
 ];
 const PENDING = './restore_pending.json';
 
