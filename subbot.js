@@ -1,6 +1,7 @@
 // ============ نظام التنصيب (بوتات فرعية) - الحد الأقصى 10 ============
 import fs from 'fs';
 import { gifMedia } from './gifform.js';
+import { styledFor } from './forms.js';
 import path from 'path';
 import { sendSectionWithButtons, sendImageWithButtons } from './menu.js';
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
@@ -318,9 +319,17 @@ const SECTION16_TEXT =
 const SUB_ONLY = ['حالة_بوتي', 'حذف_بوتي', 'مشرف_بوتي', 'اسم_البوت', 'صورة_البوت', 'تفاعل_فرعي'];
 const SUB_OVERRIDE = ['وضع_خاص', 'وضع_عام', 'اعادة_تشغيل'];   // موجودة أصلاً للبوت الرئيسي: نعترضها داخل البوت المنصّب فقط
 
+const SUB_FORMS = {
+    'حالة_بوتي': ['📊', 'حالة بوتك'],
+    'اسم_البوت': ['🏷️', 'اسم البوت'],
+    'صورة_البوت': ['🖼️', 'صورة البوت'],
+    'حذف_بوتي': ['🗑️', 'حذف البوت'],
+    'عدد_المنصبين': ['🔢', 'عدد المنصبين'],
+};
+
 // أوامر قسم «الفرعي». ترجع true إذا عالجت الأمر
 async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
-    const reply = (text, mentions) => sock.sendMessage(from, { text, ...(mentions ? { mentions } : {}) }, { quoted: msg });
+    const reply = (text, mentions) => sock.sendMessage(from, { text: styledFor(SUB_FORMS, cmdBase, text), ...(mentions ? { mentions } : {}) }, { quoted: msg });
 
     // داخل البوت المنصّب: قسم الفرعي وأوامره لصاحب البوت والمطور فقط (المشرفون وظيفتهم الاستجابة في الوضع الخاص فقط)
     let senderNum = '', isOwner = true;
@@ -489,7 +498,7 @@ export async function handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBas
     const isSetMax = cmdBase === 'عدد_المنصبين';
     if (!isTansib && !isCancel && !isList && !isSection && !isSetMax) return false;
 
-    const reply = (text, mentions) => sock.sendMessage(from, { text, ...(mentions ? { mentions } : {}) }, { quoted: msg });
+    const reply = (text, mentions) => sock.sendMessage(from, { text: styledFor(SUB_FORMS, cmdBase, text), ...(mentions ? { mentions } : {}) }, { quoted: msg });
 
     if (isSection) { const secText = SECTION_TEXT.replace('__MAX__', MAX_SUBBOTS); const pp = await ppOf(sock, sender); if (!(await sendSectionWithButtons(sock, from, secText, pp, sender))) await sock.sendMessage(from, { ...(await gifMedia({ url: pp })), caption: secText, mentions: [sender] }, { quoted: msg }).catch(() => reply(secText)); return true; }
 
