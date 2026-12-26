@@ -88,7 +88,7 @@ export function setForwardContextProvider(fn) { forwardCtxProvider = fn; }
 
 async function relayInteractive(sock, jid, interactiveMessage, { noForward = false, plainInPrivate = false } = {}) {
     try {
-        const fwd = (forwardCtxProvider && !noForward) ? await forwardCtxProvider(sock) : null;
+        const fwd = (forwardCtxProvider && !noForward && jid.endsWith('@g.us')) ? await forwardCtxProvider(sock) : null;
         if (fwd) interactiveMessage = { ...interactiveMessage, contextInfo: { ...(interactiveMessage.contextInfo || {}), ...fwd } };
     } catch (e) {}
     const content = {
@@ -109,7 +109,6 @@ async function relayInteractive(sock, jid, interactiveMessage, { noForward = fal
             content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }]
         }]
     }];
-    if (!jid.endsWith('@g.us')) nodes.push({ tag: 'bot', attrs: { biz_bot: '1' } });
     await sock.relayMessage(jid, msg.message, { messageId: msg.key.id, additionalNodes: nodes });
 }
 
