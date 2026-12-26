@@ -16,7 +16,7 @@ import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
 import { initSubBots, isInstallStopped, setInstallStopped, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks, SITE_URL } from './subbot.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
-import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand } from './tools.js';
+import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand, setupReminders } from './tools.js';
 import { handleEffectsCommand, effectCommandNames } from './effects.js';
 import { handleIslamicCommand, normalizeIslamicCmd, islamicCommandNames, setupIslamicReminders } from './islamic.js';
 import { buildTopImage } from './topimage.js';
@@ -584,6 +584,15 @@ const applyRenamedCmd = (text) => String(text || '').replace(/^(\s*\.)(\S+)/, (m
     const old = RENAMED_CMDS.get(name.replace(/[أإآ]/g, 'ا'));
     return old ? dot + old : m;
 });
+
+const CMD_FIXES = { 'مكافاة': 'مكافأة', 'الالقاب': 'قائمة_الالقاب', 'حظر رابط': 'حظر_رابط', 'سماح رابط': 'سماح_رابط', 'حظر شتم': 'حظر_شتم', 'سماح شتم': 'سماح_شتم', 'حظر جهات': 'حظر_جهات', 'سماح جهات': 'سماح_جهات', 'حظر_جهات_الاتصال': 'حظر_جهات', 'سماح_جهات_الاتصال': 'سماح_جهات', 'ايقاف البوت': 'ايقاف_البوت', 'تفعيل البوت': 'تفعيل_البوت', 'تشغيل البوت': 'تفعيل_البوت', 'تشغيل_البوت': 'تفعيل_البوت' };
+// هل النص أمر معروف لهذا البوت؟ (بنفس توحيد الأسماء المستخدم عند تنفيذ الأوامر)
+function isKnownDotCmd(body) {
+    let cmd = body.substring(1).toLowerCase().trim().replace(/[أإآا]/g, 'ا');
+    cmd = normalizeIslamicCmd(normalizeGroupFunCmd(normalizeGroupExtraCmd(cmd)));
+    if (Object.hasOwn(CMD_FIXES, cmd)) cmd = CMD_FIXES[cmd];
+    return isValidCmd(cmd.split(' ')[0]) || isValidCmd(cmd);
+}
 
 function isValidCmd(fullCmd) {
 const base = fullCmd.split(' ')[0];
@@ -1742,6 +1751,7 @@ sock.ev.on('creds.update', saveCreds);
 sock.isSubBot = !!subInfo;
 setupGroupAutomation(sock);
 setupGroupFun(sock);
+setupReminders(sock);
 setupIslamicReminders(sock, sendBotMessage, (gid) => sock.isSubBot && stoppedSubBotGroups.has(gid));
 setupWatchdog(sock);
 if (subInfo && subInfo.onSock) subInfo.onSock(sock);
@@ -2031,7 +2041,7 @@ if (isGroup && !isFromMe) {
     if (groupSt.antiOtherBots) {    
         const isBotMsg = (msg.key.id && (msg.key.id.startsWith('BAE5') || msg.key.id.length < 18)) ||     
                          (msg.message.botInvokeMessage || msg.message.templateButtonReplyMessage || msg.message.interactiveResponseMessage) ||    
-                         (body.startsWith('!') || body.startsWith('#') || body.startsWith('/') || body.startsWith('.') && !isValidCmd(normalizeGroupFunCmd(body.substring(1).toLowerCase().trim().replace(/[أإآا]/g, 'ا')).split(' ')[0]));    
+                         (body.startsWith('!') || body.startsWith('#') || body.startsWith('/') || body.startsWith('.') && !isKnownDotCmd(body));    
             
         if (isBotMsg && !(isSenderDev && /^\.تشغيل[ _]البوت$/.test(lowerBody))) {    
             try {    
@@ -2212,7 +2222,6 @@ cmd = normalizeGroupExtraCmd(cmd);
 cmd = normalizeGroupFunCmd(cmd);
 cmd = normalizeIslamicCmd(cmd);
 cmd = cmd.replace(/^صورة[ _](ال|لل)ترحيب(?:[ _](افتراضي))?$/, (m, a, d) => d ? 'صورة_للترحيب_افتراضي' : 'صورة_الترحيب');
-const CMD_FIXES = { 'مكافاة': 'مكافأة', 'الالقاب': 'قائمة_الالقاب', 'حظر رابط': 'حظر_رابط', 'سماح رابط': 'سماح_رابط', 'حظر شتم': 'حظر_شتم', 'سماح شتم': 'سماح_شتم', 'حظر جهات': 'حظر_جهات', 'سماح جهات': 'سماح_جهات', 'حظر_جهات_الاتصال': 'حظر_جهات', 'سماح_جهات_الاتصال': 'سماح_جهات', 'ايقاف البوت': 'ايقاف_البوت', 'تفعيل البوت': 'تفعيل_البوت', 'تشغيل البوت': 'تفعيل_البوت', 'تشغيل_البوت': 'تفعيل_البوت' };
 if (Object.hasOwn(CMD_FIXES, cmd)) cmd = CMD_FIXES[cmd];
 let cmdBase = /^تغيير_(ترحيب|توديع)\n/.test(cmd) ? cmd.split('\n')[0] : cmd.split(' ')[0];    
 if (/^خفي\s/.test(cmd)) cmdBase = 'خفي';
