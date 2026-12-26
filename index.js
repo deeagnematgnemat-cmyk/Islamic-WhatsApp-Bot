@@ -1788,6 +1788,13 @@ sock.sendNode({ tag: 'ack', attrs }).catch(() => {});
 enableChannelForward(sock);
 sock.ev.on('creds.update', saveCreds);
 sock.isSubBot = !!subInfo;
+// المجموعة الموقوفة بـ .ايقاف_البوت : البوت المنصّب لا يرسل ولا ينفذ فيها أي شيء لأي شخص
+if (sock.isSubBot) {
+for (const name of ['sendMessage', 'relayMessage', 'groupParticipantsUpdate', 'groupSettingUpdate']) {
+const original = sock[name].bind(sock);
+sock[name] = async (jid, ...rest) => (stoppedSubBotGroups.has(jid) ? undefined : original(jid, ...rest));
+}
+}
 setupGroupAutomation(sock);
 setupGroupFun(sock);
 setupReminders(sock);
@@ -2024,7 +2031,7 @@ const body = applyRenamedCmd(rawBody);
 let trimmedBody = body.trim();    
 let lowerBody = trimmedBody.toLowerCase();    
 
-if (sock.isSubBot && isGroup && stoppedSubBotGroups.has(from) && !isSenderDev) return;
+if (sock.isSubBot && isGroup && stoppedSubBotGroups.has(from)) return;
 if (sock.isSubBot && subBotsPaused()) return;
 
 const groupSettingsForCheck = getGroupSetting(from);
