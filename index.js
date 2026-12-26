@@ -1837,36 +1837,10 @@ if (sock.isSubBot && stoppedSubBotGroups.has(id)) return;
 const participants = (anu.participants || []).map((p) => (typeof p === 'string' ? p : (p?.id || p?.phoneNumber || ''))).filter(Boolean);
 const settings = getGroupSetting(id);
 
-if (action === 'add' && settings.welcome) {    
+if (action === 'add' && settings.welcome && settings.welcomeText) {    
     for (let user of participants) {    
         const userPp = await getUserProfilePic(sock, id);    
-        const welcomeMsg = settings.welcomeText ? applyMemberMention(settings.welcomeText, user) : `*🌾┊تـرحـيـب:*
-
-*❋・────━【🗡】━────・❋*
-
-*- مـحـارب جـديـد يـحـط الـرحـال فـي أرض ڤـيـنـلاند، أهـلاً وسـهـلاً ومـرحـبـاً بـك*
-
-*❋・────━【🗡】━────・❋*
-
-*🌙┆الـعـضـو ↜『@${user.split('@')[0]}』*
-
-*❋・────━【🗡】━────・❋*
-
-*※ نــرجــوا مـنـك دخــول رابــط إعـلانـات نـقـابـة إنـجـلانـد 🗡️*
-
-*『https://chat.whatsapp.com/IBy60bdcmcvCP8GPwtM1wq?s=cl&p=a&mlu=4&ilr=4』*
-
-*❋・────━【🗡】━────・❋*
-
-*※ ونــرجــوا مــنــك أيــضــاً دخــول رابـط صـحـيـفـة ڤـيـنـلانـد ❄*
-
-*『https://chat.whatsapp.com/KY5GUeANAvO8px1An1FZeV?s=cl&p=a&mlu=4&ilr=4』*
-
-*❋・────━【🗡】━────・❋*
-
-*🫎┊مـع تـحـيـات ˼‏🗡️˹ ⤺*
-
-*『𝑽. 𝑳. 𝑫 ⊰🗡⊱ 𝑬𝑵𝑮𝑳𝑨𝑵𝑫』*`;
+        const welcomeMsg = applyMemberMention(settings.welcomeText, user);
 
         try {
             await sendBotMessage(sock, id, { image: (settings.welcomeImage && fs.existsSync(settings.welcomeImage)) ? fs.readFileSync(settings.welcomeImage) : { url: userPp }, caption: welcomeMsg, mentions: [user] });
@@ -1874,32 +1848,10 @@ if (action === 'add' && settings.welcome) {
             await sendBotMessage(sock, id, { text: welcomeMsg, mentions: [user] });
         }
     }
-} else if (action === 'remove' && settings.goodbye) {
+} else if (action === 'remove' && settings.goodbye && settings.goodbyeText) {
     for (let user of participants) {
         const userPp = await getUserProfilePic(sock, user);
-        const goodbyeMsg = settings.goodbyeText ? applyMemberMention(settings.goodbyeText, user) : `*🍂┊تـوديـع:*
-
-*❋・────━【🗡】━────・❋*
-
-*- مُـحـارب يـغـادر أرض ڤـيـنـلاند، وتـنـطـوي صـفـحـة مـن رحـلـتـه بـيـنـنـا.*
-
-*❋・────━【🗡】━────・❋*
-
-*🌙┆الـعـضـو ↜『@${user.split('@')[0]}』*
-
-*❋・────━【🗡】━────・❋*
-
-*※ نـتـمـنـى لـك الـتـوفـيـق فـي رحـلـتـك الـقـادمـة، وتـبـقـى ذكـريـاتـك جـزءًا مـن تـاريـخ ڤـيـنـلاند.*
-
-*❋・────━【🗡】━────・❋*
-
-*※ سـتـبـقـى أبـواب ڤـيـنـلاند مـفـتـوحـة لـمـن أراد الـعـودة يـومًـا.*
-
-*❋・────━【🗡】━────・❋*
-
-*🫎┊مـع تـحـيـات ˼‏🗡️˹ ⤺*
-
-*『𝑽. 𝑳. 𝑫 ⊰🗡⊱ 𝑬𝑵𝑮𝑳𝑨𝑵𝑫』*`;
+        const goodbyeMsg = applyMemberMention(settings.goodbyeText, user);
 
         try {
             await sendBotMessage(sock, id, { ...(await gifMedia({ url: userPp })), caption: goodbyeMsg, mentions: [user] });
@@ -2586,7 +2538,7 @@ if (cmd.startsWith('تغيير_توديع')) {
 }
 if (cmd === 'ترحيب_افتراضي') {
     getGroupSetting(from).welcomeText = ''; persistWelcome(from);
-    return sendBotMessage(sock, from, { text: '✅ تم إرجاع استمارة الترحيب الأساسية لهذه المجموعة.' });
+    return sendBotMessage(sock, from, { text: '✅ تم حذف استمارة الترحيب لهذه المجموعة.' });
 }
 if (cmd === 'صورة_الترحيب') {
     try {
@@ -2618,7 +2570,7 @@ if (cmd === 'صورة_للترحيب_افتراضي') {
 }
 if (cmd === 'توديع_افتراضي') {
     getGroupSetting(from).goodbyeText = ''; persistWelcome(from);
-    return sendBotMessage(sock, from, { text: '✅ تم إرجاع استمارة التوديع الأساسية لهذه المجموعة.' });
+    return sendBotMessage(sock, from, { text: '✅ تم حذف استمارة التوديع لهذه المجموعة.' });
 }
 if (cmd === 'توقيف توديع') { getGroupSetting(from).goodbye = false; persistWelcome(from); return sendBotMessage(sock, from, { text: '🔴 تم إيقاف التوديع.' }); }    
 
