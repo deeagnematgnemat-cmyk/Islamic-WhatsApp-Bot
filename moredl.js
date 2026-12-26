@@ -453,7 +453,6 @@ async function cmdVideoInfo(c, fallbackText) {
 
 // ---------------------------------------------------------------- ايدت: 3 إيديتات من تيك توك (بطاقات فيديو أفقية)
 const EDIT_MAX_MB = 14;                       // أكبر حجم لفيديو داخل بطاقة (البطاقات الثقيلة قد ترفضها واتساب)
-const EDIT_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 const absTik = (u, host = 'https://www.tikwm.com') => (String(u || '').startsWith('/') ? host + u : String(u || ''));
 const isMp4 = (b) => !!b && b.length > 20000 && b.subarray(4, 8).toString('latin1') === 'ftyp';
@@ -465,30 +464,51 @@ async function toEnglish(text) {
     } catch (e) { return ''; }
 }
 
-// المصدر 1: بحث tikwm (GET ثم POST، وعلى النطاقين، مع إعادة المحاولة عند حد الطلبات)
+// المصدر 1: بحث TikWM. مع TIKWM_API_KEY تُستخدم الواجهة الرسمية، وبدونه الواجهة المجانية.
+// طلب GET واحد، وعند رفض الوصول يتوقف الطلب من المصدر مدة بدل تكراره
+const TIKWM_BLOCK_MS = 30 * 60 * 1000;          // بعد رفض الوصول (401/403)
+const TIKWM_LIMIT_MS = 60 * 1000;               // بعد تجاوز حد الطلبات (429)
+let tikwmPause = null;                          // { until, base, kind, status }
+
 async function tikwmSearch(keywords, notes) {
-    const qs = new URLSearchParams({ keywords, count: '12', cursor: '0', web: '1', hd: '1' }).toString();
-    for (const host of ['https://www.tikwm.com', 'https://tikwm.com']) {
-        for (const method of ['GET', 'POST']) {
-            const tag = `${method} ${host.replace('https://', '')}`;
-            for (let attempt = 0; attempt < 2; attempt++) {
-                try {
-                    const res = await fetch(method === 'GET' ? `${host}/api/feed/search?${qs}` : `${host}/api/feed/search`, {
-                        method, redirect: 'follow', signal: AbortSignal.timeout(25000), body: method === 'POST' ? qs : undefined,
-                        headers: { 'User-Agent': EDIT_UA, Accept: 'application/json, text/plain, */*', Referer: host + '/', Origin: host, ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' } : {}) }
-                    });
-                    const text = await res.text();
-                    let j; try { j = JSON.parse(text); } catch (e) { notes.push(`${tag}: HTTP ${res.status} ليس JSON`); break; }
-                    if (j && j.code === 0 && Array.isArray(j.data?.videos)) {
-                        if (j.data.videos.length) return j.data.videos.map((v) => normTik(v, host));
-                        notes.push(`${tag}: 0 نتائج لـ«${keywords}»`); break;
-                    }
-                    const msg = String(j?.msg || '');
-                    if (/limit|frequen|too many/i.test(msg) && attempt === 0) { await sleepMs(1500); continue; }
-                    notes.push(`${tag}: ${j?.code} ${msg}`.slice(0, 120)); break;
-                } catch (e) { notes.push(`${tag}: ${e?.message || e}`.slice(0, 120)); break; }
-            }
-        }
+    const key = String(process.env.TIKWM_API_KEY || '').trim();
+    const host = 'https://www.tikwm.com';
+    const base = key ? 'https://api.tikwmapi.com/feed/search' : `${host}/api/feed/search`;
+    const tag = `TikWM ${key ? 'API' : 'مجاني'}`;
+    const fail = (kind, status, detail) => {
+        notes.fail = { kind, status };
+        const line = `${tag}: ${kind}${status ? ' HTTP ' + status : ''} ${detail || ''}`.trim();
+        notes.push(line.slice(0, 300));
+        console.error('[ايدت]', line.slice(0, 600));
+        if (kind === 'auth' || kind === 'limit') tikwmPause = { until: Date.now() + (kind === 'auth' ? TIKWM_BLOCK_MS : TIKWM_LIMIT_MS), base: base + key, kind, status };
+        return [];
+    };
+    if (tikwmPause && tikwmPause.base === base + key && Date.now() < tikwmPause.until) {
+        notes.fail = { kind: tikwmPause.kind, status: tikwmPause.status };
+        notes.push(`${tag}: متوقف مؤقتاً بعد رفض سابق (HTTP ${tikwmPause.status})`);
+        return [];
+    }
+    const qs = new URLSearchParams({ keywords, count: '12', cursor: '0', hd: '1' }).toString();
+    for (let attempt = 0; attempt < 2; attempt++) {
+        let res, text;
+        try {
+            res = await fetch(`${base}?${qs}`, { signal: AbortSignal.timeout(25000), headers: { Accept: 'application/json', ...(key ? { 'x-tikwmapi-key': key } : {}) } });
+            text = await res.text();
+        } catch (e) { return fail('network', 0, `${e?.message || e} ${e?.cause?.code || ''}`); }
+        let j = null; try { j = JSON.parse(text); } catch (e) {}
+        const msg = String(j?.msg || j?.message || '');
+        const body = (msg || text).replace(/\s+/g, ' ').slice(0, 250);
+        const cf = res.headers?.get('cf-mitigated');
+        const detail = `${cf ? `[Cloudflare ${cf}] ` : ''}${body}`;
+        if (res.status === 401 || res.status === 402 || res.status === 403) return fail('auth', res.status, detail);
+        const limited = res.status === 429 || (j && j.code !== 0 && /limit|frequen|too many/i.test(msg));
+        if (limited && attempt === 0 && !/day|month|quota/i.test(msg)) { await sleepMs(1500); continue; }
+        if (limited) return fail('limit', res.status, detail);
+        if (j && j.code !== 0 && /api.?key|unauthor|forbidden|permission|quota|subscri|balance|expired/i.test(msg)) return fail('auth', res.status, detail);
+        if (!res.ok || !j || j.code !== 0 || !Array.isArray(j.data?.videos)) return fail('server', res.status, detail);
+        notes.fail = null;
+        if (!j.data.videos.length) notes.push(`${tag}: 0 نتائج لـ«${keywords}»`);
+        return j.data.videos.map((v) => normTik(v, host));
     }
     return [];
 }
@@ -640,6 +660,7 @@ async function fetchEdits(name, notes) {
     for (let i = 0; i < queries.length; i++) {
         if (i) await sleepMs(1300);                                   // tikwm يحدّد طلباً تقريباً كل ثانية
         add(await tikwmSearch(queries[i], notes));
+        if (notes.fail) break;                                       // لا نكرر الطلب على مصدر فشل
     }
     const got = [], tried = new Set(), hashes = new Set();
     const harvest = async () => {
@@ -661,6 +682,7 @@ async function fetchEdits(name, notes) {
         const base = en.toLowerCase().replace(/[^a-z0-9]/g, '');
         if (base) { add(await tagSearch(base + 'edit', notes)); add(await tagSearch(base, notes)); await harvest(); }
     }
+    notes.found = pool.length;
     return got;
 }
 
@@ -672,7 +694,13 @@ async function cmdEdits(c) {
     const got = await withSlot(() => fetchEdits(name, notes));
     if (!got.length) {
         console.error('[ايدت] لم تُجلب نتائج:', notes.join(' | '));
-        const err = new DlError(`❌ لم أجد إيديتات صالحة في تيك توك لـ «${name}». جرّب اسماً آخر أو اكتبه بالإنجليزية.`);
+        const failText = {
+            auth: `🔒 مصدر البحث رفض الوصول (HTTP ${notes.fail?.status}). أبلغ المطور.`,
+            limit: '⏳ تم بلوغ حد طلبات مصدر البحث. حاول لاحقاً.',
+            network: '📡 تعذر الاتصال بمصدر البحث. حاول بعد قليل.',
+            server: '⚠️ مصدر البحث أعاد استجابة غير صالحة. حاول بعد قليل.'
+        }[notes.fail?.kind] || (notes.found ? `⚠️ وجدت إيديتات لـ «${name}» لكن تعذر تنزيلها. حاول بعد قليل.` : '');
+        const err = new DlError(failText || `❌ لم أجد إيديتات صالحة في تيك توك لـ «${name}». جرّب اسماً آخر أو اكتبه بالإنجليزية.`);
         err.debug = notes.join('\n');
         throw err;
     }
