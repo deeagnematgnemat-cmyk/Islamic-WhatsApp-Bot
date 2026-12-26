@@ -1,4 +1,4 @@
-// ============ moredl.js : أوامر قسم التنزيل الإضافية (نفس أسلوب «.بحث_يوت») ============
+// ============ moredl.js : أوامر قسم التنزيل الإضافية (أسلوب موحّد) ============
 // تيك توك • إنستا • فيسبوك • تويتر • سناب • ساوند • بنتريست • ميديافاير • حمل (عام)
 // اغنية • سورة • قارئ • محاضرة • اذان • غلاف • معلومات_فيديو • ايدت
 // يعتمد على نفس محرّك lib/dl.js (yt-dlp + ffmpeg) ونفس متغيرات البيئة (الكوكيز/البروكسي/الحدود).
@@ -34,7 +34,7 @@ const PLATFORMS = {
     soundcloud: { label: 'ساوند كلاود', cmd: '.ساوند',     hosts: ['soundcloud.com', 'snd.sc'] },
     pinterest:  { label: 'بنتريست',    cmd: '.بنتريست_تنزيل', hosts: ['pin.it'] },
     mediafire:  { label: 'ميديافاير',  cmd: '.ميديافاير', hosts: ['mediafire.com'] },
-    youtube:    { label: 'يوتيوب',     cmd: '.بحث_يوت',   hosts: ['youtube.com', 'youtu.be'] }
+    youtube:    { label: 'يوتيوب',     cmd: '.حمل',       hosts: ['youtube.com', 'youtu.be'] }
 };
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } };
 const hostIs = (h, d) => h === d || h.endsWith('.' + d);
@@ -239,7 +239,7 @@ async function platformCommand(c, fallbackText, platform, { forceAudio = false }
     if (!url) return c.reply(usage(P.cmd, '<رابط ' + P.label + '>', platform === 'soundcloud' ? 'https://soundcloud.com/...' : 'https://...') + (platform === 'soundcloud' ? '' : '\n🎧 أضف كلمة `صوت` لتحميل الصوت فقط.'));
     const real = detectPlatform(url);
     if (real !== platform && !(platform === 'pinterest' && real === 'pinterest')) {
-        if (real && PLATFORMS[real]) return c.reply(`❌ هذا رابط ${PLATFORMS[real].label}، استخدم الأمر ${PLATFORMS[real].cmd} أو ‎.حمل`);
+        if (real && PLATFORMS[real]) return c.reply(`❌ هذا رابط ${PLATFORMS[real].label}، استخدم الأمر ${real === 'youtube' ? '‎.حمل' : PLATFORMS[real].cmd + ' أو ‎.حمل'}`);
         return c.reply(`❌ الرابط ليس رابط ${P.label}.`);
     }
     const audio = forceAudio || wantsAudio(c.args);
@@ -283,10 +283,11 @@ async function cmdMediafire(c, fallbackText) {
 
 // ---------------------------------------------------------------- .حمل (عام: يكتشف المنصة)
 async function cmdGeneric(c, fallbackText) {
+    if (c.args.startsWith('~')) return cmdYtSearch(c);      // أزرار جودة يوتيوب
     const url = extractUrl(c.args) || extractUrl(fallbackText);
     if (!url) return c.reply(`📌 *الاستخدام:*\n\`.حمل <رابط>\`\nأو رد على رسالة فيها رابط.\n\n🌐 يدعم: يوتيوب • تيك توك • إنستا • فيسبوك • تويتر • سناب • ساوند • بنتريست • ميديافاير\n🎧 أضف كلمة \`صوت\` لتحميل الصوت فقط.`);
     const platform = detectPlatform(url);
-    if (platform === 'youtube') { c.args = url; return cmdYtSearch(c, ''); }
+    if (platform === 'youtube') { c.args = url; return cmdYtSearch(c); }
     if (platform === 'mediafire') return cmdMediafire(c, '');
     if (!platform) return c.reply('❌ هذا الموقع غير مدعوم. المدعوم: يوتيوب، تيك توك، إنستا، فيسبوك، تويتر، سناب، ساوند، بنتريست، ميديافاير.');
     return platformCommand(c, '', platform, { forceAudio: platform === 'soundcloud' });
