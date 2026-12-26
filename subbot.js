@@ -26,6 +26,15 @@ let startBotFn = null;
 const INSTALL_STOP_FILE = './install_stopped.json';
 const INSTALL_STOP_MSG = 'التنصيب متوقف حالياً.';
 let installStopped = fs.existsSync(INSTALL_STOP_FILE);
+// .منع_تنصيب : يمنع التنصيب في مجموعة محددة فقط حتى .سماح_تنصيب
+const BLOCKED_INSTALL_FILE = './install_blocked_groups.json';
+let blockedInstallGroups = new Set();
+try { blockedInstallGroups = new Set(JSON.parse(fs.readFileSync(BLOCKED_INSTALL_FILE, 'utf8'))); } catch (e) {}
+export function isInstallBlocked(gid) { return blockedInstallGroups.has(gid); }
+export function setInstallBlocked(gid, v) {
+    v ? blockedInstallGroups.add(gid) : blockedInstallGroups.delete(gid);
+    try { fs.writeFileSync(BLOCKED_INSTALL_FILE, JSON.stringify([...blockedInstallGroups])); } catch (e) {}
+}
 export function isInstallStopped() { return installStopped; }
 export function setInstallStopped(v) {
     installStopped = v;
@@ -565,6 +574,7 @@ export async function handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBas
 
     // ----- تنصيب -----
     if (installStopped) { await reply(`⚠️ ${INSTALL_STOP_MSG}`); return true; }
+    if (blockedInstallGroups.has(from)) { await reply('⚠️ التنصيب ممنوع في هذه المجموعة.'); return true; }
     const choice = cmd.split(' ').slice(1).join(' ').trim();
     if (!choice) {
         const text = '📲 *اختر طريقة التنصيب:*';
