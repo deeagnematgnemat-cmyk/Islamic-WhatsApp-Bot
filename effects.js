@@ -1,4 +1,5 @@
 // ============ effects.js : مؤثرات الصوت (.مؤثرات) ============
+import { heavy } from './lib/limit.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -58,12 +59,12 @@ const GROUPS = [
 const EFFECTS = new Map(GROUPS.flatMap(([, list]) => list.map(([name, icon, label, filter]) => [name, { icon, label, filter }])));
 export const effectCommandNames = [...EFFECTS.keys()];
 
-const run = (bin, args) => new Promise((resolve, reject) => {
+const run = (bin, args) => heavy(() => new Promise((resolve, reject) => {
     execFile(bin, ['-y', '-v', 'error', ...args], { timeout: 180000, maxBuffer: 16 * 1024 * 1024 }, (err, out, stderr) => {
         if (err) { err.message = `${bin}: ${String(stderr || err.message).slice(-300)}`; return reject(err); }
         resolve();
     });
-});
+}));
 
 export async function applyEffect(input, name) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fx_'));
