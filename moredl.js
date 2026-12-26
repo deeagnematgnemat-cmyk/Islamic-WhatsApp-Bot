@@ -656,28 +656,75 @@ export async function tiktokSearch(query, notes) {
     return list.filter((v) => v.id && v.url && !seen.has(v.id) && seen.add(v.id)).slice(0, 6);
 }
 
-// ---------------------------------------------------------------- كلمات الأغنية (lyrics.ovh)
+// ---------------------------------------------------------------- كلمات الأغنية (LRCLIB ثم lyrics.ovh)
+// توحيد الكتابة العربية حتى تتطابق (أ/إ/آ، ة/ه، ى/ي، التشكيل)
+const normWords = (s) => String(s || '').toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .split(/[^\p{L}\p{N}]+/u).filter((w) => w && w !== 'يا');
+const tidyLyrics = (s) => String(s || '').replace(/\r/g, '').replace(/\[\d+:\d+(?:\.\d+)?\]\s?/g, '').replace(/\n{3,}/g, '\n\n').trim();
+
+// يختار من النتائج ما يطابق الطلب فعلاً، حتى لا تُرسل كلمات أغنية أخرى
+function pickSong(list, wanted) {
+    const want = normWords(wanted);
+    let best = null, bestScore = 0;
+    for (const x of Array.isArray(list) ? list : []) {
+        const lyrics = tidyLyrics(x.plainLyrics || x.syncedLyrics);
+        const titleWords = normWords(x.trackName);
+        if (!lyrics || !titleWords.length || !want.length) continue;
+        const all = new Set([...titleWords, ...normWords(x.artistName)]);
+        const covered = want.filter((w) => all.has(w)).length / want.length;
+        const titled = titleWords.filter((w) => want.includes(w)).length / titleWords.length;
+        const score = covered * 2 + titled;
+        if (covered >= 0.6 && titled > 0 && score > bestScore) { best = { artist: x.artistName, title: x.trackName, lyrics }; bestScore = score; }
+    }
+    return best;
+}
+
+export async function findLyrics(q, get = getJson) {
+    const attempt = async (url) => { try { return await get(url, 20000); } catch (e) { return null; } };
+    const lrc = (params) => attempt('https://lrclib.net/api/search?' + new URLSearchParams(params));
+    const sep = /\s[-–|]\s/.exec(q);
+    const parts = sep ? [q.slice(0, sep.index).trim(), q.slice(sep.index + sep[0].length).trim()] : null;
+    const plain = parts ? parts.join(' ') : q;
+
+    // 1) بحث مباشر بما كتبه العضو
+    let hit = pickSong(await lrc({ q: plain }), plain);
+    if (hit) return hit;
+
+    // 2) قد تكون الأغنية مسجلة بحروف لاتينية: نعرف اسمها الرسمي من iTunes ثم نبحث به
+    const names = [];
+    if (parts) names.push({ artist: parts[0], title: parts[1] });
+    for (const country of ['EG', 'SA', 'US']) {
+        const j = await attempt('https://itunes.apple.com/search?' + new URLSearchParams({ term: plain, media: 'music', entity: 'song', limit: '3', country }));
+        for (const r of j?.results || []) names.push({ artist: r.artistName, title: r.trackName });
+        if (j?.results?.length) break;
+    }
+    for (const n of names.slice(0, 4)) {
+        hit = pickSong(await lrc({ track_name: n.title, artist_name: n.artist }), `${n.artist} ${n.title}`);
+        if (hit) return hit;
+    }
+
+    // 3) المصدر القديم lyrics.ovh كاحتياط
+    if (!names.length) {
+        const s = await attempt('https://api.lyrics.ovh/suggest/' + encodeURIComponent(q));
+        const first = s?.data?.[0];
+        if (first) names.push({ artist: first.artist?.name, title: first.title });
+    }
+    for (const n of names.slice(0, 3)) {
+        if (!n.artist || !n.title) continue;
+        const j = await attempt(`https://api.lyrics.ovh/v1/${encodeURIComponent(n.artist)}/${encodeURIComponent(n.title)}`);
+        const lyrics = tidyLyrics(j?.lyrics);
+        if (lyrics) return { artist: n.artist, title: n.title, lyrics };
+    }
+    return null;
+}
 async function cmdLyrics(c) {
     const q = String(c.args || '').trim();
     if (!q) return c.reply(usage('.كلمات', '<اسم الأغنية>', 'فيروز سلامات', false) + '\n💡 للدقة اكتب: `.كلمات الفنان - الأغنية`');
     const notFound = new DlError('❌ لم أجد كلمات هذه الأغنية. جرّب كتابتها هكذا: `.كلمات الفنان - اسم الأغنية`');
-    let artist = '', title = '';
-    const sep = /\s[-–|]\s/.exec(q);
-    if (sep) { artist = q.slice(0, sep.index).trim(); title = q.slice(sep.index + sep[0].length).trim(); }
-    else {
-        try {
-            const j = await getJson('https://api.lyrics.ovh/suggest/' + encodeURIComponent(q), 15000);
-            const first = j?.data?.[0];
-            artist = first?.artist?.name || ''; title = first?.title || '';
-        } catch (e) { /* يُعالج أدناه */ }
-    }
-    if (!artist || !title) throw notFound;
-    let lyrics = '';
-    try {
-        const j = await getJson(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`, 20000);
-        lyrics = String(j?.lyrics || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
-    } catch (e) { throw notFound; }
-    if (!lyrics) throw notFound;
+    const found = await findLyrics(q);
+    if (!found) throw notFound;
+    const { artist, title, lyrics } = found;
     const cutText = lyrics.length > 3500 ? lyrics.slice(0, 3500).replace(/\n[^\n]*$/, '') + '\n…' : lyrics;
     await c.reply(`🎼 *${cut(title, 60)}* — ${cut(artist, 40)}\n\n${cutText}\n\n🤖 ${DEV}`);
 }
