@@ -1,12 +1,39 @@
 // قسم الطوارئ: درع، موثوق، نسخة_المجموعة، استرجاع
 import fs from 'fs';
 import path from 'path';
+import { sendSectionWithButtons } from './menu.js';
 
 const FILE = path.join('database', 'emergency.json');
 const LIMIT = 3;           // عدد الأعضاء المطرودين
 const WINDOW = 60 * 1000;  // خلال دقيقة
 
-export const emergencyCommandNames = ['درع', 'موثوق', 'نسخة_المجموعة', 'استرجاع', 'طوارئ', 'انهاء_الطوارئ', 'تغيير_الرابط', 'سجل_الطوارئ', 'حالة_الدرع'];
+export const emergencyCommandNames = ['درع', 'موثوق', 'نسخة_المجموعة', 'استرجاع', 'طوارئ', 'انهاء_الطوارئ', 'تغيير_الرابط', 'سجل_الطوارئ', 'حالة_الدرع', 'قسم_الطوارئ'];
+
+const SECTION_TEXT =
+`🚨 𝑬𝑴𝑬𝑹𝑮𝑬𝑵𝑪𝒀  ┊  ⋆｡˚ ❀ قِـسْـمُ الـطَّـوَارِئ ❀ ˚｡⋆
+
+┈┈┈┈┈┈┈┈┈
+
+❖ 𝟎𝟏 ┊ الدرع
+◦ 🛡️ .درع تفعيل / ايقاف
+◦ 📊 .حالة_الدرع
+◦ 🤝 .موثوق @منشن
+◦ ➖ .موثوق حذف @منشن
+
+❖ 𝟎𝟐 ┊ الطوارئ
+◦ 🚨 .طوارئ
+◦ ✅ .انهاء_الطوارئ
+◦ 🔗 .تغيير_الرابط
+◦ 📜 .سجل_الطوارئ
+
+❖ 𝟎𝟑 ┊ النسخ
+◦ 💾 .نسخة_المجموعة
+◦ ♻️ .استرجاع
+
+ملاحظة: الأوامر لمنشئ المجموعة والمطور فقط.
+
+┈┈┈┈┈┈┈┈┈
+𝑬𝑴𝑬𝑹𝑮𝑬𝑵𝑪𝒀`;
 
 let data = {};
 try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {
@@ -28,6 +55,11 @@ const isOwnerOf = (meta, p) => !!p && (p.admin === 'superadmin' || idsOf(p).some
 
 export async function handleEmergencyCommand({ sock, msg, from, sender, cmd, cmdBase, isDev, reply }) {
     if (!emergencyCommandNames.includes(cmdBase)) return false;
+    if (cmdBase === 'قسم_الطوارئ') {
+        const pp = await sock.profilePictureUrl(sender, 'image').catch(() => null);
+        if (!(await sendSectionWithButtons(sock, from, SECTION_TEXT, pp, sender))) await reply(SECTION_TEXT);
+        return true;
+    }
     if (!from.endsWith('@g.us')) { await reply('⚠️ هذا الأمر يعمل داخل المجموعات فقط.'); return true; }
     try {
         const meta = await sock.groupMetadata(from);
