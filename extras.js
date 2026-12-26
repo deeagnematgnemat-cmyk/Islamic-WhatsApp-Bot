@@ -4,6 +4,7 @@
 // الإسلامي: .اية_اليوم • .تسبيح • .ختمتي
 // الضحك: .ميم • .اعترف
 // المجموعات: .تقرير_اسبوعي (للمشرفين)   |   المطور: .احصائيات
+import { moreWords } from './moreData.js';
 import fs from 'fs';
 import os from 'os';
 import { sendImageWithQuickReply } from './menu.js';
@@ -182,6 +183,7 @@ const HANG_WORDS = [
     ['مفتاح', 'شيء'], ['كتاب', 'شيء'], ['هاتف', 'شيء'], ['ساعة', 'شيء'], ['مدرسة', 'مكان'], ['سيارة', 'مركبة'], ['طائرة', 'مركبة'], ['حاسوب', 'شيء'], ['كرسي', 'شيء'], ['نافذة', 'شيء'],
     ['طبيب', 'مهنة'], ['معلم', 'مهنة'], ['مهندس', 'مهنة'], ['طيار', 'مهنة'], ['نجار', 'مهنة']
 ];
+HANG_WORDS.push(...moreWords.filter(([w]) => !HANG_WORDS.some(([x]) => x === w)));
 const HANG_MAX_MISS = 6;
 const hangLetter = (ch) => ch.replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي');
 const isArLetter = (ch) => /^[\u0621-\u064A]$/.test(ch);
