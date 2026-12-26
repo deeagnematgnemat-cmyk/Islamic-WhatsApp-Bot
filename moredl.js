@@ -11,11 +11,13 @@ import {
     DlError, withSlot, searchVideos, getVideoInfo, downloadYt, fetchThumb,
     parseYtInput, isYtId, fmtDuration, fmtViews, _ext
 } from './lib/dl.js';
+import { searchTikTok } from './lib/tiktok/search.js';
+import { downloadTikTok, verifyVideo, isTikTokVideoUrl } from './lib/tiktok/download.js';
 
 const { frame, row, cut } = YT;
 const {
     getYtdlp, baseFlags, run, mkjob, rmrf, getBuf, getJson, safeName, ensureWhatsAppMp4, fitVideo,
-    toAudio, finishFile, tooBigOutput, LIM, MB, FFMPEG, cobaltFetch, TOO_BIG, ytdlp
+    toAudio, finishFile, tooBigOutput, LIM, MB, FFMPEG, cobaltFetch, TOO_BIG
 } = _ext;
 
 const DEV = 'Eren';
@@ -116,26 +118,19 @@ async function viaYtdlp(url, platform, audio, dir) {
 }
 
 // ---- بدائل عند فشل yt-dlp
-async function viaTikwm(url, dir) {
-    const j = await getJson('https://www.tikwm.com/api/?hd=1&url=' + encodeURIComponent(url), 30000);
-    const d = j && j.code === 0 ? j.data : null;
-    if (!d) throw new Error('TIKWM_FAIL');
-    const abs = (u) => (String(u || '').startsWith('/') ? 'https://www.tikwm.com' + u : String(u || ''));
-    if (Array.isArray(d.images) && d.images.length) {
-        let i = 0;
-        for (const u of d.images.slice(0, 10)) {
-            try { fs.writeFileSync(path.join(dir, `tk${String(++i).padStart(2, '0')}.jpg`), await getBuf(abs(u), { timeout: 60000, max: 20 * MB })); } catch (e) {}
-        }
-    } else {
-        const vu = abs(d.hdplay || d.play);
-        if (!vu) throw new Error('TIKWM_NO_VIDEO');
-        fs.writeFileSync(path.join(dir, 'tk01.mp4'), await getBuf(vu, { timeout: 5 * 60 * 1000, max: LIM.docMB * MB }));
+const FFPROBE = process.env.FFPROBE_PATH || (/[\\/]ffmpeg$/.test(FFMPEG) ? path.join(path.dirname(FFMPEG), 'ffprobe') : 'ffprobe');
+// تيك توك: محرك مستقل (yt-dlp ثم TikHub ثم TikWM)
+async function viaTikTokEngine(url, platform, audio, dir) {
+    try {
+        return await downloadTikTok(url, dir, { ytdlp: () => viaYtdlp(url, platform, audio, dir), getBuf, collect, ffprobe: FFPROBE, maxBytes: LIM.docMB * MB });
+    } catch (e) {
+        if (e?.friendly) throw e;
+        const err = new DlError(e.kind === 'badurl' ? '❌ أرسل رابط فيديو تيك توك محدد، وليس رابط حساب أو هاشتاق أو بحث.'
+            : e.kind === 'unavailable' ? '❌ المحتوى غير متاح أو محذوف.'
+            : e.first?.friendly || '❌ تعذر التنزيل من هذا الرابط. حاول مرة أخرى بعد قليل.');
+        err.debug = e.message;
+        throw err;
     }
-    const res = collect(dir);
-    res.title = String(d.title || '').trim();
-    res.author = String(d.author?.nickname || '').trim();
-    if (!hasMedia(res)) throw new Error('TIKWM_EMPTY');
-    return res;
 }
 
 const unEnt = (s) => String(s || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
@@ -178,9 +173,9 @@ async function viaCobalt(url, audio, dir) {
 async function fetchMedia(url, platform, audio) {
     const dir = mkjob();
     try {
+        if (platform === 'tiktok') return await viaTikTokEngine(url, platform, audio, dir);
         let first;
         const attempts = [() => viaYtdlp(url, platform, audio, dir)];
-        if (platform === 'tiktok') attempts.push(() => viaTikwm(url, dir));
         if (platform === 'pinterest' && !audio) attempts.push(() => viaOpenGraph(url, dir));
         if (process.env.COBALT_API_URL) attempts.push(() => viaCobalt(url, audio, dir));
         for (const at of attempts) {
@@ -454,92 +449,17 @@ async function cmdVideoInfo(c, fallbackText) {
 // ---------------------------------------------------------------- ايدت: 3 إيديتات من تيك توك (بطاقات فيديو أفقية)
 const EDIT_MAX_MB = 14;                       // أكبر حجم لفيديو داخل بطاقة (البطاقات الثقيلة قد ترفضها واتساب)
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-const absTik = (u, host = 'https://www.tikwm.com') => (String(u || '').startsWith('/') ? host + u : String(u || ''));
-const isMp4 = (b) => !!b && b.length > 20000 && b.subarray(4, 8).toString('latin1') === 'ftyp';
+async function isGoodVideo(buf) {
+    const dir = mkjob();
+    try { const f = path.join(dir, 'v.mp4'); fs.writeFileSync(f, buf); return await verifyVideo(f, FFPROBE); }
+    finally { rmrf(dir); }
+}
 
 async function toEnglish(text) {
     try {
         const j = await getJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=' + encodeURIComponent(text), 15000);
         return String((j?.[0] || []).map((x) => x?.[0] || '').join('')).trim();
     } catch (e) { return ''; }
-}
-
-// المصدر 1: بحث TikWM. مع TIKWM_API_KEY تُستخدم الواجهة الرسمية، وبدونه الواجهة المجانية.
-// طلب GET واحد، وعند رفض الوصول يتوقف الطلب من المصدر مدة بدل تكراره
-const TIKWM_BLOCK_MS = 30 * 60 * 1000;          // بعد رفض الوصول (401/403)
-const TIKWM_LIMIT_MS = 60 * 1000;               // بعد تجاوز حد الطلبات (429)
-let tikwmPause = null;                          // { until, base, kind, status }
-
-async function tikwmSearch(keywords, notes) {
-    const key = String(process.env.TIKWM_API_KEY || '').trim();
-    const host = 'https://www.tikwm.com';
-    const base = key ? 'https://api.tikwmapi.com/feed/search' : `${host}/api/feed/search`;
-    const tag = `TikWM ${key ? 'API' : 'مجاني'}`;
-    const fail = (kind, status, detail) => {
-        notes.fail = { kind, status };
-        const line = `${tag}: ${kind}${status ? ' HTTP ' + status : ''} ${detail || ''}`.trim();
-        notes.push(line.slice(0, 300));
-        console.error('[ايدت]', line.slice(0, 600));
-        if (kind === 'auth' || kind === 'limit') tikwmPause = { until: Date.now() + (kind === 'auth' ? TIKWM_BLOCK_MS : TIKWM_LIMIT_MS), base: base + key, kind, status };
-        return [];
-    };
-    if (tikwmPause && tikwmPause.base === base + key && Date.now() < tikwmPause.until) {
-        notes.fail = { kind: tikwmPause.kind, status: tikwmPause.status };
-        notes.push(`${tag}: متوقف مؤقتاً بعد رفض سابق (HTTP ${tikwmPause.status})`);
-        return [];
-    }
-    const qs = new URLSearchParams({ keywords, count: '12', cursor: '0', hd: '1' }).toString();
-    for (let attempt = 0; attempt < 2; attempt++) {
-        let res, text;
-        try {
-            res = await fetch(`${base}?${qs}`, { signal: AbortSignal.timeout(25000), headers: { Accept: 'application/json', ...(key ? { 'x-tikwmapi-key': key } : {}) } });
-            text = await res.text();
-        } catch (e) { return fail('network', 0, `${e?.message || e} ${e?.cause?.code || ''}`); }
-        let j = null; try { j = JSON.parse(text); } catch (e) {}
-        const msg = String(j?.msg || j?.message || '');
-        const body = (msg || text).replace(/\s+/g, ' ').slice(0, 250);
-        const cf = res.headers?.get('cf-mitigated');
-        const detail = `${cf ? `[Cloudflare ${cf}] ` : ''}${body}`;
-        if (res.status === 401 || res.status === 402 || res.status === 403) return fail('auth', res.status, detail);
-        const limited = res.status === 429 || (j && j.code !== 0 && /limit|frequen|too many/i.test(msg));
-        if (limited && attempt === 0 && !/day|month|quota/i.test(msg)) { await sleepMs(1500); continue; }
-        if (limited) return fail('limit', res.status, detail);
-        if (j && j.code !== 0 && /api.?key|unauthor|forbidden|permission|quota|subscri|balance|expired/i.test(msg)) return fail('auth', res.status, detail);
-        if (!res.ok || !j || j.code !== 0 || !Array.isArray(j.data?.videos)) return fail('server', res.status, detail);
-        notes.fail = null;
-        if (!j.data.videos.length) notes.push(`${tag}: 0 نتائج لـ«${keywords}»`);
-        return j.data.videos.map((v) => normTik(v, host));
-    }
-    return [];
-}
-function normTik(v, host) {
-    const uid = String(v.author?.unique_id || '').trim();
-    const id = String(v.video_id || v.id || '');
-    return {
-        id, title: String(v.title || '').trim(), author: uid || String(v.author?.nickname || '').trim(),
-        duration: Number(v.duration || 0), plays: Number(v.play_count || 0),
-        play: absTik(v.play || v.hdplay, host), hd: absTik(v.hdplay || '', host), cover: absTik(v.cover || v.origin_cover || '', host), url: uid && id ? `https://www.tiktok.com/@${uid}/video/${id}` : ''
-    };
-}
-
-// المصدر 2 (احتياط): صفحة الهاشتاق عبر yt-dlp
-async function tagSearch(tag, notes) {
-    try {
-        const r = await ytdlp(['--flat-playlist', '--dump-json', '--playlist-end', '12', '--no-warnings', `https://www.tiktok.com/tag/${encodeURIComponent(tag)}`], { timeout: 50000 });
-        const out = [];
-        for (const line of String(r?.stdout || '').split('\n')) {
-            if (!line.trim().startsWith('{')) continue;
-            try {
-                const j = JSON.parse(line);
-                const url = String(j.webpage_url || j.url || '');
-                if (!/tiktok\.com\/.+\/video\/\d+/.test(url)) continue;
-                out.push({ id: String(j.id || ''), title: String(j.title || j.description || '').trim(), author: String(j.uploader || j.channel || '').trim(),
-                    duration: Number(j.duration || 0), plays: Number(j.view_count || 0), play: '', url });
-            } catch (e) {}
-        }
-        if (!out.length) notes.push(`yt-dlp #${tag}: 0 نتائج`);
-        return out;
-    } catch (e) { notes.push(`yt-dlp #${tag}: ${String(e?.friendly || e?.message || e).slice(0, 90)}`); return []; }
 }
 
 // تقليص فيديو ثقيل ليناسب بطاقة الكاروسيل (بدل رفضه)
@@ -567,8 +487,8 @@ export async function getEditBuf(v, notes) {
     if (v.play) {
         try {
             const buf = await getBuf(v.play, { timeout: 90000, max: 60 * MB });
-            if (isMp4(buf)) { const s = await shrinkEdit(buf); if (s) return s; }
-            else notes.push('تنزيل مباشر: الملف ليس mp4');
+            if (await isGoodVideo(buf)) { const s = await shrinkEdit(buf); if (s) return s; }
+            else notes.push('تنزيل مباشر: الملف فارغ أو تالف');
         } catch (e) { notes.push('تنزيل مباشر: ' + String(e?.friendly || e?.message || e).slice(0, 80)); }
     }
     if (v.url) {
@@ -578,7 +498,7 @@ export async function getEditBuf(v, notes) {
             const file = res.videos[0];
             if (!file) throw new Error('لا فيديو');
             const buf = fs.readFileSync(await ensureWhatsAppMp4(file, res.dir));
-            if (buf.length > 20000) { const s = await shrinkEdit(buf); if (s) return s; }
+            if (await isGoodVideo(buf)) { const s = await shrinkEdit(buf); if (s) return s; }
         } catch (e) { notes.push('تنزيل عبر .تيك: ' + String(e?.friendly || e?.message || e).slice(0, 80)); }
         finally { if (res?.dir) rmrf(res.dir); }
     }
@@ -646,6 +566,7 @@ function editScore(v, variants) {
 async function fetchEdits(name, notes) {
     const { en, variants } = await editNames(name);
     const seen = new Set(), pool = [];
+    let failure = null;
     const add = (list) => {
         for (const v of list) {
             if (!v.id || !v.url || seen.has(v.id)) continue;
@@ -656,11 +577,13 @@ async function fetchEdits(name, notes) {
         }
     };
     // 1) البحث داخل تيك توك
-    const queries = [...new Set([`${en} edit`, `${name} edit`, `${name} ايدت`])];
+    const queries = [...new Set([`${en} edit`, `${name} edit`, `${name} ايدت`].map((q) => q.toLowerCase()))];
     for (let i = 0; i < queries.length; i++) {
         if (i) await sleepMs(1300);                                   // tikwm يحدّد طلباً تقريباً كل ثانية
-        add(await tikwmSearch(queries[i], notes));
-        if (notes.fail) break;                                       // لا نكرر الطلب على مصدر فشل
+        const { videos, failure: f } = await searchTikTok(queries[i], notes);
+        add(videos);
+        failure = f;
+        if (failure || pool.length >= EDITS_COUNT * 3) break;         // لا نكرر على مصدر فشل ولا نطلب فوق الحاجة
     }
     const got = [], tried = new Set(), hashes = new Set();
     const harvest = async () => {
@@ -677,12 +600,7 @@ async function fetchEdits(name, notes) {
         }
     };
     await harvest();
-    // 2) احتياط من تيك توك نفسه: صفحة الهاشتاق
-    if (got.length < EDITS_COUNT) {
-        const base = en.toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (base) { add(await tagSearch(base + 'edit', notes)); add(await tagSearch(base, notes)); await harvest(); }
-    }
-    notes.found = pool.length;
+    notes.fail = failure; notes.found = pool.length;
     return got;
 }
 
@@ -698,7 +616,8 @@ async function cmdEdits(c) {
             auth: `🔒 مصدر البحث رفض الوصول (HTTP ${notes.fail?.status}). أبلغ المطور.`,
             limit: '⏳ تم بلوغ حد طلبات مصدر البحث. حاول لاحقاً.',
             network: '📡 تعذر الاتصال بمصدر البحث. حاول بعد قليل.',
-            server: '⚠️ مصدر البحث أعاد استجابة غير صالحة. حاول بعد قليل.'
+            server: '⚠️ مصدر البحث أعاد استجابة غير صالحة. حاول بعد قليل.',
+            unavailable: '⚠️ مصدر البحث أعاد استجابة غير صالحة. حاول بعد قليل.'
         }[notes.fail?.kind] || (notes.found ? `⚠️ وجدت إيديتات لـ «${name}» لكن تعذر تنزيلها. حاول بعد قليل.` : '');
         const err = new DlError(failText || `❌ لم أجد إيديتات صالحة في تيك توك لـ «${name}». جرّب اسماً آخر أو اكتبه بالإنجليزية.`);
         err.debug = notes.join('\n');
@@ -727,13 +646,12 @@ async function cmdEdits(c) {
 }
 
 export async function tiktokSearch(query, notes) {
-    let list = await tikwmSearch(query, notes);
+    let list = (await searchTikTok(query, notes)).videos;
     if (!list.length && /[\u0600-\u06FF]/.test(query)) {
         const en = await toEnglish(query);
-        if (en && en.toLowerCase() !== query.toLowerCase()) list = await tikwmSearch(en, notes);
+        if (en && en.toLowerCase() !== query.toLowerCase()) list = (await searchTikTok(en, notes)).videos;
     }
-    if (!list.length) list = await webSearchTikTok(query, notes);
-    if (!list.length) { const base = query.toLowerCase().replace(/[^a-z0-9]/g, ''); if (base) list = await tagSearch(base, notes); }
+    if (!list.length) list = (await webSearchTikTok(query, notes)).filter((v) => isTikTokVideoUrl(v.url));
     const seen = new Set();
     return list.filter((v) => v.id && v.url && !seen.has(v.id) && seen.add(v.id)).slice(0, 6);
 }
