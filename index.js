@@ -14,6 +14,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { handleWebsite } from './website.js';
 import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
 import { initSubBots, isInstallStopped, setInstallStopped, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks, SITE_URL } from './subbot.js';
+import { handleEmergencyCommand, setupEmergencyShield, emergencyCommandNames } from './emergency.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand, setupReminders } from './tools.js';
@@ -568,6 +569,7 @@ validCommands.push(...botRadarCommandNames);
 validCommands.push('تفاعل_فرعي', 'ارفعني');
 validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتراضي');
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
+validCommands.push(...emergencyCommandNames);
 validCommands.push('قوانين', 'ضبط_قوانين', 'منشن_المشرفين', 'حظر_اكواد', 'سماح_اكواد', 'غير_المتفاعلين', 'طرد_غير_المتفاعلين', 'قفل_مؤقت', 'جدولة_قفل');
 validCommands.push('مستواي', 'توب_المستويات', 'تايتن', 'اهجم', 'توب_المهاجمين', 'ميلادي', 'اقرب_ميلاد', 'بطاقتي', 'مزاد', 'زايد', 'كبسولة', 'تفعيل_اشعار_المستوى', 'توقيف_اشعار_المستوى');
 
@@ -1904,6 +1906,7 @@ const getAdmins = (gid) => {
     return adminCache.get(gid);
 };
 sock.ev.on('group-participants.update', ({ id }) => { adminCache.delete(id); getAdmins(id); });
+setupEmergencyShield(sock);
 sock.ev.on('connection.update', async ({ connection }) => {
     if (connection !== 'open') return;
     try { for (const [gid, meta] of Object.entries(await sock.groupFetchAllParticipating())) adminCache.set(gid, Promise.resolve(adminsOf(meta))); } catch (e) {}
@@ -2250,6 +2253,7 @@ if (commandReactionEnabled) {
 logBotAction(`استخدام أمر (${cmd}) من قبل العضو ${cleanSenderNum}`);    
 
 if (await handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev })) return;
+if (await handleEmergencyCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text, mentions) => sendBotMessage(sock, from, { text, ...(mentions ? { mentions } : {}) }) })) return;
 
 if (!isGroup && await handleAnimePrivate({ sock, msg, from, sender, isGroup, cmd, cmdBase, bank: animeBank })) return;
 
