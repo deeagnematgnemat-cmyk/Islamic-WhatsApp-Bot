@@ -25,7 +25,7 @@ import { extrasCommandNames, checkSpam, findBannedWord, handleExtrasCommand, han
 
 const PORT = process.env.PORT || 8080;
 const server = http.createServer((req, res) => {
-    if (handleWebsite(req, res, MAIN_BOT_NUMBER)) return;
+    if (handleWebsite(req, res, MAIN_BOT_NUMBER, bankData)) return;
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Eren Bot is running successfully!\n');
 });
@@ -422,7 +422,9 @@ setInterval(() => {
 let groupSettings = {};
 // حفظ النقاط والبنك والإنذارات والكتم والنخبة وإعدادات المجموعات حتى لا تضيع عند إعادة التشغيل
 const DATA_FILE = './bot_data.json';
-const botData = () => JSON.stringify({ userPoints, bankAccounts, dailyRewards, userWarnings, mutedUsers, vipUsers, vipJids, groupSettings });
+let groupTitles = {};
+let groupReservedTitles = {};
+const botData = () => JSON.stringify({ userPoints, bankAccounts, dailyRewards, userWarnings, mutedUsers, vipUsers, vipJids, groupSettings, groupTitles, groupReservedTitles });
 try {
     const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     Object.assign(userPoints, d.userPoints);
@@ -432,6 +434,8 @@ try {
     Object.assign(mutedUsers, d.mutedUsers);
     Object.assign(vipJids, d.vipJids);
     Object.assign(groupSettings, d.groupSettings);
+    Object.assign(groupTitles, d.groupTitles);
+    Object.assign(groupReservedTitles, d.groupReservedTitles);
     if (Array.isArray(d.vipUsers)) vipUsers = d.vipUsers;
 } catch (e) {
     // ملف تالف: نحتفظ بنسخة منه قبل أن يُكتب فوقه
@@ -482,8 +486,6 @@ function removeOneWarningFromUser(userJid) {
     }
 }
 
-let groupTitles = {};
-let groupReservedTitles = {};
 let globalBotStopped = false;
 const SUBBOTS_PAUSE_FILE = './subbots_pause.json';
 let subBotsPausedUntil = 0;
@@ -525,7 +527,7 @@ const validCommands = [
 'دعاء', 'ذكر', 'حديث', 'أذكار', 'اذكار', 'اذكار_الصباح', 'اذكار_المساء', 'اذكار_الاستيقاظ', 'اذكار_الصلاة', 'اذكار_المسجد', 'اذكار_النوم',
 'نكتة', 'ماذا_لو', 'قول', 'شبيهك',
 'تعطيل_البوتات', 'تعطيل بوتات',
-'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة', 'الالقاب',
+'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة', 'الالقاب', 'تغيير_لقب',
 ];
 validCommands.push('ايقاف_التنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب');
 validCommands.push(...featureCommandNames);
@@ -617,6 +619,26 @@ createdAt: new Date().toLocaleDateString('ar-EG')
 }
 if (userPoints[senderJid] === undefined) userPoints[senderJid] = 0;
 return bankAccounts[senderJid];
+}
+
+// بيانات موقع البنك: أصحاب الألقاب فقط (بدون أرقام هواتف)
+function bankData() {
+    return Object.values(groupTitles)
+        .map((titles) => Object.entries(titles)
+            .map(([jid, title]) => { const acc = getBankAccount(jid); return [title, userPoints[jid], acc.bankId]; })
+            .sort((a, b) => b[1] - a[1]))
+        .filter((list) => list.length);
+}
+
+// حذف لقب العضو من المجموعة، وحذف سجله من البنك إن لم يبقَ له لقب في مجموعة أخرى
+function removeTitleRecord(groupId, ids) {
+    const digits = new Set(ids.map(jidDigits).filter(Boolean));
+    const keysOf = (obj) => Object.keys(obj || {}).filter((k) => digits.has(jidDigits(k)));
+    const found = keysOf(groupTitles[groupId]);
+    if (!found.length) return;
+    found.forEach((k) => { digits.add(jidDigits(k)); delete groupTitles[groupId][k]; });
+    if (Object.values(groupTitles).some((t) => keysOf(t).length)) return;
+    for (const store of [userPoints, bankAccounts]) keysOf(store).forEach((k) => delete store[k]);
 }
 
 // محوّل نقاط البنك لألعاب الأنمي (anime.js)
@@ -1706,6 +1728,16 @@ if (connection === 'close') {
 }
 });
 
+// خروج صاحب اللقب من المجموعة يزيل لقبه وسجله في البنك
+sock.ev.on('group-participants.update', ({ id, action, participants }) => {
+    if (action !== 'remove') return;
+    for (const p of participants || []) {
+        const o = typeof p === 'string' ? { id: p } : p;
+        removeTitleRecord(id, [o?.id, o?.phoneNumber, o?.lid, o?.jid]);
+    }
+    saveBotData();
+});
+
 sock.ev.on('group-participants.update', async (anu) => {
 try {
 const { id, action } = anu;
@@ -2155,7 +2187,7 @@ const GROUP_ONLY = new Set([...GE_CMDS, ...GF_CMDS, ...botRadarCommandNames, 'ا
     'حظر_رابط', 'سماح_رابط', 'حظر_شتم', 'سماح_شتم', 'حظر_سب', 'سماح_سب', 'حظر_جهات', 'سماح_جهات', 'حظر_جهات_الاتصال', 'سماح_جهات_الاتصال', 'حظر_توجيه', 'سماح_توجيه', 'حظر_سبام', 'سماح_سبام', 'حظر_ملصقات', 'سماح_ملصقات', 'حظر', 'ازل_حظر', 'قائمة_الكلمات_المحظورة',
     'تعطيل_البوتات', 'خاص', 'عام', 'وضع_خاص', 'وضع_عام', 'ايقاف_البوت', 'إيقاف_البوت', 'تفعيل_البوت',
     'زواج', 'صورة_الزواج', 'غزل', 'ثنائي', 'ملك_المجموعة', 'ملكة_المجموعة', 'محبوب_المجموعة', 'مضحك_المجموعة', 'مشاغب_المجموعة', 'غامض_المجموعة', 'مميز_المجموعة', 'كيوت_المجموعة', 'رسائلي', 'توب_التفاعل', 'توب_نقاط', 'الاغنياء', 'الأغنياء', 'تقرير_اسبوعي', 'اعترف', 'لخص_النقاش',
-    'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة',
+    'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة', 'تغيير_لقب',
     'مافيا', 'برا_السالفة', 'برا_السالفه', 'برا', 'سالفة', 'انضم', 'ابدا', 'لاعبين', 'صوت', 'مسابقة', 'مسابقه', 'قنبلة', 'قنبله', 'مرر', 'اكس_او', 'xo', 'خمن_ايموجي', 'خمن_الايموجي', 'خمن_الشخصية', 'خمن_الشخصيه', 'احزر', 'انهاء_اللعبة', 'انهاء_لعبة', 'انهاء_اللعبه', 'حجر', 'ورقة', 'ورقه', 'مقص', 'صدق_او_كذب', 'حروف', 'حساب_سريع']);
 // القرعة بين أعضاء المجموعة (بدون خيارات مكتوبة)، ولعبة «.عين» (بدون اسم)
 const needsGroup = GROUP_ONLY.has(cmdBase) || GROUP_ONLY.has(cmd)
@@ -2957,9 +2989,23 @@ if (cmd.startsWith('ازالة_لقب')) {
     if (!isSenderAdmin && !isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمشرفين والمطور فقط!' });
     const targetUser = getTargetUser(msg);
     if (!targetUser) return sendBotMessage(sock, from, { text: '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n📌 تَـنْـبِـيـه\n\n╎ يرجى عمل منشن للشخص المطلوب.\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐' });
-    if (groupTitles[from]) delete groupTitles[from][targetUser];
+    removeTitleRecord(from, [targetUser]);
     const text = `╭━━━〔 ❌ 〕━━━╮\n『 إِزَالَـةُ لَـقَـب 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ العضو ↞ @${targetUser.split('@')[0]}\n👑 ⌯ المسؤول ↞ @${sender.split('@')[0]}\n✨ ⌯ الحالة ↞ تمت إزالة اللقب بنجاح»\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
     return sendBotMessage(sock, from, { text, mentions: [targetUser, sender] });
+}
+
+if (cmd.startsWith('تغيير_لقب')) {
+    if (!isSenderAdmin && !isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمشرفين والمطور فقط!' });
+    const targetUser = getTargetUser(msg);
+    const title = trimmedBody.replace(/^\.\s*تغيير_لقب/i, '').replace(/@\d+/g, '').trim();
+    if (!targetUser || !title) return sendBotMessage(sock, from, { text: '📌 مثال: `.تغيير_لقب @العضو اللقب الجديد`' });
+    const key = Object.keys(groupTitles[from] || {}).find((k) => jidDigits(k) === jidDigits(targetUser));
+    if (!key) return sendBotMessage(sock, from, { text: '❌ هذا العضو ليس لديه لقب مسجل.' });
+    if (Object.values(groupTitles[from]).includes(title) || Object.values(groupReservedTitles[from] || {}).includes(title)) {
+        return sendBotMessage(sock, from, { text: `❌ اللقب ( *${title}* ) مأخوذ أو محجوز مسبقاً!` });
+    }
+    groupTitles[from][key] = title;
+    return sendBotMessage(sock, from, { text: `✅ تم تغيير لقب @${targetUser.split('@')[0]} إلى [ ${title} ]`, mentions: [targetUser] });
 }
 
 if (cmd.startsWith('حجز_لقب')) {
@@ -3970,7 +4016,8 @@ if (cmdBase === '11') {
 > 🔊 \`.ملصق_صوتي\` ↞ فيديو إلى ملصق صوتي
 > 🗂️ \`.باك\` ↞ حزمة ملصقات
 > 📦 \`.حزمة <اسم الشخصية>\` ↞ حزمة ملصقات جاهزة للشخصية
-> 🎞️ \`.حزمة_متحركة <اسم أو تصنيف>\` ↞ حزمة ملصقات متحركة`;
+> 🎞️ \`.حزمة_متحركة <اسم أو تصنيف>\` ↞ حزمة ملصقات متحركة
+> 🏷️ \`.تغيير_لقب @العضو <اللقب>\` ↞ تغيير اللقب مع بقاء سجل البنك`;
     const userPp = await getUserProfilePic(sock, sender);
     try { 
         try {
