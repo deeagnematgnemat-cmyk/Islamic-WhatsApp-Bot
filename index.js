@@ -9,9 +9,10 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import http from 'http';
+import { AsyncLocalStorage } from 'async_hooks';
 import { handleWebsite } from './website.js';
 import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
-import { initSubBots, isInstallStopped, setInstallStopped, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks } from './subbot.js';
+import { initSubBots, isInstallStopped, setInstallStopped, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks, SITE_URL } from './subbot.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand } from './tools.js';
@@ -381,7 +382,22 @@ async function sendBotMessage(sock, jid, content, options = {}) {
     });
 }
 
-let userPoints = {};
+// نقاط منفصلة لكل مجموعة: المفتاح «معرف المجموعة|العضو»، والخاص يبقى بمعرف العضو
+const pointsScope = new AsyncLocalStorage();
+const perGroup = (store) => {
+    const key = (jid) => (pointsScope.getStore() ? `${pointsScope.getStore()}|${jid}` : jid);
+    return new Proxy(store, {
+        get: (s, jid) => {
+            const k = key(jid);
+            // أول استخدام داخل المجموعة: يبدأ من الرصيد القديم المشترك
+            if (s[k] === undefined && s[jid] !== undefined) s[k] = s[jid];
+            return s[k];
+        },
+        set: (s, jid, value) => { s[key(jid)] = value; return true; }
+    });
+};
+const allPoints = {};
+const userPoints = perGroup(allPoints);
 let userWarnings = {};
 let bankAccounts = {};
 let activeGames = {};
@@ -401,7 +417,8 @@ function isEventStart(cmd, cmdBase, from) {
     if (cmdBase === 'مزاد') return !!args && args !== 'الغاء';                     // عرض المزاد أو إلغاؤه مسموح
     return true;
 } 
-let dailyRewards = {};
+const allDaily = {};
+const dailyRewards = perGroup(allDaily);
 let mutedUsers = {};
 let userMessagesCount = {};
 const USER_MSGS_FILE = './user_msgs.json';
@@ -424,12 +441,12 @@ let groupSettings = {};
 const DATA_FILE = './bot_data.json';
 let groupTitles = {};
 let groupReservedTitles = {};
-const botData = () => JSON.stringify({ userPoints, bankAccounts, dailyRewards, userWarnings, mutedUsers, vipUsers, vipJids, groupSettings, groupTitles, groupReservedTitles });
+const botData = () => JSON.stringify({ userPoints: allPoints, bankAccounts, dailyRewards: allDaily, userWarnings, mutedUsers, vipUsers, vipJids, groupSettings, groupTitles, groupReservedTitles });
 try {
     const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    Object.assign(userPoints, d.userPoints);
+    Object.assign(allPoints, d.userPoints);
     Object.assign(bankAccounts, d.bankAccounts);
-    Object.assign(dailyRewards, d.dailyRewards);
+    Object.assign(allDaily, d.dailyRewards);
     Object.assign(userWarnings, d.userWarnings);
     Object.assign(mutedUsers, d.mutedUsers);
     Object.assign(vipJids, d.vipJids);
@@ -527,7 +544,7 @@ const validCommands = [
 'دعاء', 'ذكر', 'حديث', 'أذكار', 'اذكار', 'اذكار_الصباح', 'اذكار_المساء', 'اذكار_الاستيقاظ', 'اذكار_الصلاة', 'اذكار_المسجد', 'اذكار_النوم',
 'نكتة', 'ماذا_لو', 'قول', 'شبيهك',
 'تعطيل_البوتات', 'تعطيل بوتات',
-'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة', 'الالقاب', 'تغيير_لقب',
+'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة', 'الالقاب', 'تغيير_لقب', 'موقع_البنك',
 ];
 validCommands.push('ايقاف_التنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب');
 validCommands.push(...featureCommandNames);
@@ -623,26 +640,38 @@ return bankAccounts[senderJid];
 
 // بيانات موقع البنك: أصحاب الألقاب فقط (بدون أرقام هواتف)
 function bankData() {
-    return Object.values(groupTitles)
-        .map((titles) => Object.entries(titles)
+    return Object.entries(groupTitles)
+        .map(([groupId, titles]) => pointsScope.run(groupId, () => Object.entries(titles)
             .map(([jid, title]) => { const acc = getBankAccount(jid); return [title, userPoints[jid], acc.bankId]; })
-            .sort((a, b) => b[1] - a[1]))
+            .sort((a, b) => b[1] - a[1])))
         .filter((list) => list.length);
 }
 
-// حذف لقب العضو من المجموعة، وحذف سجله من البنك إن لم يبقَ له لقب في مجموعة أخرى
+// حذف لقب العضو من المجموعة وتصفير سجله في بنكها، دون المساس ببقية المجموعات
 function removeTitleRecord(groupId, ids) {
     const digits = new Set(ids.map(jidDigits).filter(Boolean));
     const keysOf = (obj) => Object.keys(obj || {}).filter((k) => digits.has(jidDigits(k)));
     const found = keysOf(groupTitles[groupId]);
     if (!found.length) return;
     found.forEach((k) => { digits.add(jidDigits(k)); delete groupTitles[groupId][k]; });
+    // تصفير (لا حذف) حتى لا يعود الرصيد القديم المشترك
+    const members = new Set(found);
+    for (const k of Object.keys(allPoints)) {
+        const [a, b] = k.split('|');
+        if ((!b || a === groupId) && digits.has(jidDigits(b || a))) members.add(b || a);
+    }
+    members.forEach((jid) => { allPoints[`${groupId}|${jid}`] = 0; });
     if (Object.values(groupTitles).some((t) => keysOf(t).length)) return;
-    for (const store of [userPoints, bankAccounts]) keysOf(store).forEach((k) => delete store[k]);
+    keysOf(bankAccounts).forEach((k) => delete bankAccounts[k]);
 }
 
 // محوّل نقاط البنك لألعاب الأنمي (anime.js)
 const animeBank = {
+    // يثبّت بنك اللعبة على مجموعتها حتى لو جاءت الإجابة من الخاص أو من مؤقت
+    forGroup: (groupId) => ({
+        get: (jid) => pointsScope.run(groupId, () => animeBank.get(jid)),
+        add: (jid, n) => pointsScope.run(groupId, () => animeBank.add(jid, n))
+    }),
     get: async (jid) => { getBankAccount(jid); return userPoints[jid]; },
     add: async (jid, n) => { getBankAccount(jid); userPoints[jid] = Math.max(0, (userPoints[jid] || 0) + n); return userPoints[jid]; }
 };
@@ -1931,6 +1960,7 @@ const isGroup = from.endsWith('@g.us');
     
 const isFromMe = msg.key.fromMe;    
 const sender = isFromMe ? (sock.user?.id ? sock.user.id.split(':')[0] + '@s.whatsapp.net' : (DEVELOPER_NUMBER + '@s.whatsapp.net')) : (msg.key.participant || msg.key.remoteJid);    
+pointsScope.enterWith(isGroup ? from : undefined);
 
 const cleanSenderNum = sender.replace(/[^0-9]/g, '');    
 
@@ -3670,6 +3700,10 @@ try {
 return;
 }
 
+if (cmd === 'موقع_البنك') {
+    return sendBotMessage(sock, from, { text: SITE_URL ? `🏦 *موقع البنك:*\n${SITE_URL.replace(/\/+$/, '')}/bank` : '⚠️ رابط الموقع غير مضبوط بعد.' });
+}
+
 if (cmdBase === '3' || cmd === 'bank' || cmd === 'البنك' || cmd === 'النقاط') {    
     const bankMenuText = `💳 𝑩𝑨𝑵𝑲  ┊  ⋆｡˚ ❀ قِـسْـمُ الـبَـنْـكِ وَالـنِّـقَـاط ❀ ˚｡⋆
 
@@ -3680,6 +3714,7 @@ if (cmdBase === '3' || cmd === 'bank' || cmd === 'البنك' || cmd === 'الن
 ◦ 💸 .تحويل <المبلغ> @منشن
 ◦ 🏆 .توب_نقاط
 ◦ 🎁 .مكافأة | .هدية
+◦ 🌐 .موقع_البنك
 
 ┈┈┈┈┈┈┈┈┈
 𝑩𝑨𝑵𝑲`;
