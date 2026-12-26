@@ -6,7 +6,7 @@ const FILE = path.join('database', 'emergency.json');
 const LIMIT = 3;           // عدد الأعضاء المطرودين
 const WINDOW = 60 * 1000;  // خلال دقيقة
 
-export const emergencyCommandNames = ['درع', 'موثوق', 'نسخة_المجموعة', 'استرجاع'];
+export const emergencyCommandNames = ['درع', 'موثوق', 'نسخة_المجموعة', 'استرجاع', 'طوارئ', 'انهاء_الطوارئ', 'تغيير_الرابط', 'سجل_الطوارئ', 'حالة_الدرع'];
 
 let data = {};
 try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {
@@ -81,6 +81,38 @@ export async function handleEmergencyCommand({ sock, msg, from, sender, cmd, cmd
             return true;
         }
 
+        if (cmdBase === 'طوارئ') {
+            await sock.groupSettingUpdate(from, 'announcement');
+            await sock.groupRevokeInvite(from);
+            await reply('🚨 وضع الطوارئ: تم قفل المجموعة وتغيير رابط الدعوة.\nللفتح: `.انهاء_الطوارئ`');
+            return true;
+        }
+
+        if (cmdBase === 'انهاء_الطوارئ') {
+            await sock.groupSettingUpdate(from, 'not_announcement');
+            await reply('✅ انتهت الطوارئ وتم فتح المجموعة.');
+            return true;
+        }
+
+        if (cmdBase === 'تغيير_الرابط') {
+            await sock.groupRevokeInvite(from);
+            await reply('🔗 تم إلغاء رابط الدعوة القديم وإنشاء رابط جديد.');
+            return true;
+        }
+
+        if (cmdBase === 'سجل_الطوارئ') {
+            const entries = g.log || [];
+            const lines = entries.map((e) => `> ${new Date(e.date).toLocaleString('en-GB', { timeZone: 'Asia/Amman' })}\n> @${num(e.by)} ${e.action === 'remove' ? 'طرد' : 'نزّل من الإشراف'} @${num(e.target)}`).join('\n\n');
+            await reply(`📜 *سجل الطوارئ:*\n\n${lines || '> السجل فارغ'}`, entries.flatMap((e) => [e.by, e.target]));
+            return true;
+        }
+
+        if (cmdBase === 'حالة_الدرع') {
+            const me = findMember(meta, { id: sock.user?.id, lid: sock.user?.lid });
+            await reply(`🛡️ *حالة الدرع:*\n\n> الدرع: ${g.shield ? 'مفعل' : 'متوقف'}\n> البوت مشرف: ${me?.admin ? 'نعم' : 'لا'}\n> الموثوقون: ${g.trusted.length}\n> آخر نسخة: ${g.backup ? new Date(g.backup.date).toLocaleString('en-GB', { timeZone: 'Asia/Amman' }) : 'لا توجد'}`);
+            return true;
+        }
+
         // استرجاع: الاسم والوصف
         if (!g.backup) { await reply('⚠️ لا توجد نسخة محفوظة. استخدم `.نسخة_المجموعة` أولاً.'); return true; }
         if (g.backup.name !== meta.subject) await sock.groupUpdateSubject(from, g.backup.name);
@@ -98,12 +130,17 @@ export function setupEmergencyShield(sock) {
     const kicks = new Map();
     sock.ev.on('group-participants.update', async ({ id, action, participants, author, authorPn }) => {
         try {
-            if (action !== 'remove' || !author || !data[id]?.shield) return;
+            if (!['remove', 'demote'].includes(action) || !author) return;
             const authorIds = [author, authorPn].filter(Boolean);
             const authorNums = authorIds.map(num);
             // مغادرة العضو بنفسه لا تُحسب
             const removed = (participants || []).filter((p) => !idsOf(p).some((j) => authorNums.includes(num(j))));
             if (!removed.length) return;
+            const g = groupData(id);
+            const date = new Date().toISOString();
+            g.log = [...(g.log || []), ...removed.map((p) => ({ date, action, by: author, target: idsOf(p)[0] }))].slice(-30);
+            save();
+            if (action !== 'remove' || !g.shield) return;
             const key = `${id}|${num(author)}`;
             const now = Date.now();
             const times = (kicks.get(key) || []).filter((t) => now - t < WINDOW).concat(removed.map(() => now));
