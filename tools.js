@@ -3,6 +3,7 @@
 // عمري • زخرفة • QR • اختصار روابط • باسورد • قرعة • تصويت • تذكير
 import crypto from 'crypto';
 import { gifMedia } from './gifform.js';
+import { styled, styledFor } from './forms.js';
 import fs from 'fs';
 import axios from 'axios';
 import QRCode from 'qrcode';
@@ -603,8 +604,8 @@ async function cmdRemind(c) {
     const note = text.trim() || 'حان الوقت!';
     setTimeout(async () => {
         reminders.set(c.sender, Math.max(0, (reminders.get(c.sender) || 1) - 1));
-        try { await c.sock.sendMessage(c.from, { text: `⏰ *تذكير* @${c.sender.split('@')[0]}\n\n📝 ${note}`, mentions: [c.sender] }, { quoted: c.msg }); }
-        catch (e) { try { await c.sock.sendMessage(c.from, { text: `⏰ *تذكير* @${c.sender.split('@')[0]}\n\n📝 ${note}`, mentions: [c.sender] }); } catch (e2) {} }
+        try { await c.sock.sendMessage(c.from, { text: styled('⏰', 'حان التذكير', `⏰ *تذكير* @${c.sender.split('@')[0]}\n\n📝 ${note}`), mentions: [c.sender] }, { quoted: c.msg }); }
+        catch (e) { try { await c.sock.sendMessage(c.from, { text: styled('⏰', 'حان التذكير', `⏰ *تذكير* @${c.sender.split('@')[0]}\n\n📝 ${note}`), mentions: [c.sender] }); } catch (e2) {} }
     }, ms);
     await c.reply(`✅ تم ضبط التذكير بعد *${fmtRemain(ms)}*\n📝 ${note}\n\nℹ️ التذكيرات تُلغى إذا أُعيد تشغيل البوت.`);
 }
@@ -775,6 +776,22 @@ const HANDLERS = {
 const NET_CMDS = new Set(['مواقيت', 'عملة', 'طقس', 'اختصار', 'qr', 'قبلة', 'ذهب']);
 const COOLDOWN = new Map();
 
+const TOOL_FORMS = {
+    'مواقيت': ['🕌', 'مواقيت الصلاة'],
+    'طقس': ['🌤️', 'حالة الطقس'],
+    'عملة': ['💱', 'تحويل العملات'],
+    'تاريخ': ['📅', 'التاريخ'],
+    'عمري': ['🎂', 'حساب العمر'],
+    'تذكير': ['⏰', 'التذكير'],
+    'تصويت': ['📊', 'التصويت'],
+    'ذهب': ['🥇', 'أسعار الذهب'],
+    'قبلة': ['🧭', 'اتجاه القبلة'],
+    'حاسبة': ['🧮', 'الحاسبة'],
+    'زخرفة': ['✍️', 'الزخرفة'],
+    'ملاحظة': ['📝', 'الملاحظات'],
+    'ملاحظاتي': ['🗒️', 'ملاحظاتي'],
+};
+
 export async function handleToolsCommand(ctx) {
     const name = CANON[ctx.cmdBase];
     if (!name) return false;
@@ -786,7 +803,7 @@ export async function handleToolsCommand(ctx) {
     if (name === 'تاريخ' && norm(ctx.cmdBase) === 'هجري') args = `هجري ${args}`;
     const c = {
         ...ctx, args,
-        reply: (text, mentions) => sock.sendMessage(from, { text, ...(mentions ? { mentions } : {}) }, { quoted: msg }),
+        reply: (text, mentions) => sock.sendMessage(from, { text: styledFor(TOOL_FORMS, name, text), ...(mentions ? { mentions } : {}) }, { quoted: msg }),
         media: (content) => sock.sendMessage(from, content, { quoted: msg })
     };
     if (NET_CMDS.has(name)) {
