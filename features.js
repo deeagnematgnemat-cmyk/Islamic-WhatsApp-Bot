@@ -16,7 +16,6 @@ import * as BaileysNs from '@whiskeysockets/baileys';
 import { sendSectionWithButtons, sendPackCard, sendImageCarousel, sendVideoCarousel, sendImageWithButtons } from './menu.js';
 import { DlError, warmupYtdlp } from './lib/dl.js';
 import { buildMoreDownloadHandlers, MORE_COMMANDS, MORE_LINK_COMMANDS, MORE_HEAVY } from './moredl.js';
-import { cmdYtSearch } from './ytsearch.js';
 import { cmdSoundSticker, cmdSoundSearch } from './soundsticker.js';
 import { CHARACTERS } from './animeData.js';
 
@@ -44,8 +43,8 @@ const COMMANDS = {
     'صور': [], 'صورة': ['image'], 'خلفية': ['wallpaper'], 'بنتريست': ['pinterest'], 'بروفايل': ['pfp'], 'انمي': ['anime'],
     'تحسين': ['enhance', 'تحسين_الصورة', 'جودة'], 'تحسين_4k': [], 'تغبيش': ['blur'], 'ابيض_اسود': ['bw'], 'ضغط': ['compress'], 'صيغة': ['convert'],
     'قراءة': ['ocr'], 'ترجمة_صورة': ['trimg'], 'صورتي': ['myavatar'], 'صورته': ['avatar'],
-    // التنزيل: أمر واحد فقط (.بحث_يوت) والباقي أزرار تفاعلية
-    'تحميل': [], 'بحث_يوت': [],
+    // التنزيل
+    'تحميل': [],
     // الذكاء الاصطناعي
     'اسأل': ['ai'], 'تخيل': ['imagine'], 'تلخيص': ['sum'], 'ترجمة': ['tr'],
     'صحح': ['fix'], 'شرح': ['explain'], 'اكتب': ['write'], 'ذكاء': [],
@@ -63,7 +62,7 @@ CANON['11'] = 'ملصقات'; CANON['13'] = 'تحميل'; CANON['14'] = 'ذكا�
 export const featureCommandNames = Object.keys(CANON);
 
 // أوامر تقبل رابطاً بعدها: لا تحذفها حماية الروابط (وإلا لا يستطيع الأعضاء استخدام التنزيل)
-const LINK_COMMANDS = new Set(['تلخيص', 'بحث_يوت', ...MORE_LINK_COMMANDS]);
+const LINK_COMMANDS = new Set(['تلخيص', ...MORE_LINK_COMMANDS]);
 export function isFeatureLinkCommand(body) {
     const t = String(body || '').trim();
     if (!t.startsWith('.')) return false;
@@ -134,12 +133,6 @@ export const DOWNLOAD_SECTION = `📥 𝑫𝑶𝑾𝑵𝑳𝑶𝑨𝑫𝑺  ┊ 
 
 ┈┈┈┈┈┈┈┈┈
 
-❖ 𝟎𝟏 ┊ يوتيوب وبحث
-◦ 🔍 .بحث_يوت <اسم الفيديو>
-◦ 🔗 .بحث_يوت <رابط>
-◦ 🎥 الجودات ↞ 360p • 480p • 720p • 1080p (مقطع جاهز في واتساب)
-◦ 🎧 صوت MP3 ↞ تحميل الصوت فقط
-
 ❖ 𝟎𝟐 ┊ مواقع التواصل
 ◦ 🎵 .تيك <رابط>
 ◦ 📸 .انستا <رابط>
@@ -165,7 +158,7 @@ export const DOWNLOAD_SECTION = `📥 𝑫𝑶𝑾𝑵𝑳𝑶𝑨𝑫𝑺  ┊ 
 ◦ 🎬 .ايدت <اسم الشخصية>
 ◦ 🎧 .لصوت
 
-💡 مثال: .بحث_يوت إيرين ييغر • .تيك https://... • .سورة الكهف ماهر
+💡 مثال: .تيك https://... • .سورة الكهف ماهر
 📌 يمكنك أيضاً الرد على رسالة فيها رابط بالأمر.
 🎧 أضف كلمة صوت بعد الرابط لتحميل الصوت فقط من أي موقع.
 
@@ -2035,7 +2028,7 @@ async function cmdSummarize(c) {
     await c.reply(clip(`📝 *الملخص:*\n\n${out}`));
 }
 
-// ---------------------------------------------------------------- يوتيوب: أمر «.بحث_يوت» (المنطق في ytsearch.js و lib/dl.js)
+// ---------------------------------------------------------------- أخطاء التنزيل
 const dlSafe = (fn) => async (c) => {
     try { await fn(c); } catch (e) {
         if (e instanceof DlError) return c.reply(e.friendly + (c.isSenderDev && e.debug ? `\n\n🔧 للمطور:\n${String(e.debug).slice(0, 700)}` : ''));
@@ -2181,7 +2174,7 @@ async function cmdPersona(c) {
 
 // ---------------------------------------------------------------- الموزّع
 const COOLDOWN = new Map();
-const HEAVY = new Set(['بحث_يوت', 'حزمة', 'حزمة_متحركة', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'كلمات', 'لصوت']);
+const HEAVY = new Set(['حزمة', 'حزمة_متحركة', 'صورة', 'بنتريست', 'خلفية', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'قراءة', 'ترجمة_صورة', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'اسأل', 'تخيل', 'تلخيص', 'ترجمة', 'صحح', 'شرح', 'وصف_صورة', 'نطق', 'شخصية', 'لخص_النقاش', 'حكم', 'اعراب', 'فصحى', 'اختبرني', 'رشح_انمي', 'قصة', 'فرغ', 'كلمات', 'لصوت']);
 for (const n of MORE_HEAVY) HEAVY.add(n);
 HEAVY.add('اكتب');
 HEAVY.add('بحث_صوتي');
@@ -2198,7 +2191,7 @@ async function sendSection(c, text) {
 }
 
 const HANDLERS = {
-    'صور': (c) => sendSection(c, IMAGE_SECTION), 'ملصقات': (c) => sendSection(c, STICKER_SECTION), 'تحميل': (c) => sendSection(c, DOWNLOAD_SECTION), 'بحث_يوت': dlSafe((c) => cmdYtSearch(c, quotedText(c))), 'ذكاء': (c) => sendSection(c, AI_SECTION),
+    'صور': (c) => sendSection(c, IMAGE_SECTION), 'ملصقات': (c) => sendSection(c, STICKER_SECTION), 'تحميل': (c) => sendSection(c, DOWNLOAD_SECTION), 'ذكاء': (c) => sendSection(c, AI_SECTION),
     'ملصق': (c) => cmdSticker(c, 'ملصق'), 'دائري': (c) => cmdSticker(c, 'دائري'),
     'ملصق_صوتي': (c) => cmdSoundSticker(c, { getTarget, download, videoSticker }),
     'بحث_صوتي': (c) => cmdSoundSearch(c, { videoSticker }),
@@ -2228,7 +2221,7 @@ const AI_FORMS = {
     'فرغ': ['🎙️', 'تفريغ الصوت'],
 };
 // أقسام الملصقات والصور والتنزيل: تُزخرف رسائل التنبيه والخطأ والاستخدام فقط
-const ALERT_CMDS = new Set(['ملصق', 'دائري', 'سرقة', 'لصورة', 'ايموجي', 'كتابة', 'باك', 'حزمة', 'حزمة_متحركة', 'ملصقات', 'ملصق_صوتي', 'بحث_صوتي', 'صور', 'صورة', 'خلفية', 'بنتريست', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'تغبيش', 'ابيض_اسود', 'ضغط', 'صيغة', 'قراءة', 'ترجمة_صورة', 'صورتي', 'صورته', 'تحميل', 'بحث_يوت', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'تيك', 'انستا', 'فيس', 'تويتر', 'سناب', 'ساوند', 'بنتريست_تنزيل', 'ميديافاير', 'حمل', 'اغنية', 'سورة', 'قارئ', 'محاضرة', 'اذان', 'غلاف', 'معلومات_فيديو', 'ايدت', 'كلمات', 'لصوت']);
+const ALERT_CMDS = new Set(['ملصق', 'دائري', 'سرقة', 'لصورة', 'ايموجي', 'كتابة', 'باك', 'حزمة', 'حزمة_متحركة', 'ملصقات', 'ملصق_صوتي', 'بحث_صوتي', 'صور', 'صورة', 'خلفية', 'بنتريست', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'تغبيش', 'ابيض_اسود', 'ضغط', 'صيغة', 'قراءة', 'ترجمة_صورة', 'صورتي', 'صورته', 'تحميل', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'تيك', 'انستا', 'فيس', 'تويتر', 'سناب', 'ساوند', 'بنتريست_تنزيل', 'ميديافاير', 'حمل', 'اغنية', 'سورة', 'قارئ', 'محاضرة', 'اذان', 'غلاف', 'معلومات_فيديو', 'ايدت', 'كلمات', 'لصوت']);
 
 export async function handleFeatureCommand(ctx) {
     const name = CANON[ctx.cmdBase];
@@ -2244,7 +2237,7 @@ export async function handleFeatureCommand(ctx) {
         media: (content) => sock.sendMessage(from, content, { quoted: msg })
     };
 
-    if (HEAVY.has(name) && !(name === 'بحث_يوت' && args.startsWith('~'))) {
+    if (HEAVY.has(name) && !(name === 'حمل' && args.startsWith('~'))) {
         const last = COOLDOWN.get(ctx.sender) || 0;
         if (Date.now() - last < 4000) { await c.reply('⏳ انتظر بضع ثوانٍ قبل الأمر التالي.'); return true; }
         COOLDOWN.set(ctx.sender, Date.now());
