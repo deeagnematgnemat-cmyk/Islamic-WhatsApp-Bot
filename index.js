@@ -16,7 +16,7 @@ import { handleWebsite } from './website.js';
 import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
 import { initSubBots, isInstallStopped, setInstallStopped, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks, SITE_URL } from './subbot.js';
 import { handleEmergencyCommand, setupEmergencyShield, emergencyCommandNames } from './emergency.js';
-import { handleKingdomCommand, kingdomCommandNames } from './kingdoms.js';
+import { handleKingdomCommand, kingdomCommandNames, handleKingdomAnswer, setupKingdomChallenges } from './kingdoms.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand, setupReminders } from './tools.js';
@@ -1911,6 +1911,7 @@ const getAdmins = (gid) => {
 };
 sock.ev.on('group-participants.update', ({ id }) => { adminCache.delete(id); getAdmins(id); });
 setupEmergencyShield(sock);
+setupKingdomChallenges(sock, animeBank, animeDatabase);
 sock.ev.on('connection.update', async ({ connection }) => {
     if (connection !== 'open') return;
     try { for (const [gid, meta] of Object.entries(await sock.groupFetchAllParticipating())) adminCache.set(gid, Promise.resolve(adminsOf(meta))); } catch (e) {}
@@ -2087,6 +2088,7 @@ if (isSenderExtraDev && devReactionEnabled) {
 if (privateBlocked) return;
 
 if (isGroup && !trimmedBody.startsWith('.') && await handleAIReply({ sock, msg, from, sender, trimmedBody })) return;
+if (isGroup && !trimmedBody.startsWith('.') && await handleKingdomAnswer({ sock, msg, from, sender, trimmedBody, bank: animeBank })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleAnimeAnswer({ sock, msg, from, sender, isGroup, trimmedBody, bank: animeBank })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleExtrasAnswer({ sock, msg, from, sender, trimmedBody, bank: animeBank, sendBotMessage })) return;
 
