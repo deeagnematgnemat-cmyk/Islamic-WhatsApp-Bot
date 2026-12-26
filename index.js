@@ -1,4 +1,5 @@
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
+import { styled, styledFor } from './forms.js';
 import * as BaileysNs from '@whiskeysockets/baileys';
 import { gifMedia } from './gifform.js';
 import pino from 'pino';
@@ -560,6 +561,17 @@ validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر')
 validCommands.push('قوانين', 'ضبط_قوانين', 'منشن_المشرفين', 'حظر_اكواد', 'سماح_اكواد', 'غير_المتفاعلين', 'طرد_غير_المتفاعلين', 'قفل_مؤقت', 'جدولة_قفل');
 validCommands.push('مستواي', 'توب_المستويات', 'تايتن', 'اهجم', 'توب_المهاجمين', 'ميلادي', 'اقرب_ميلاد', 'بطاقتي', 'مزاد', 'زايد', 'كبسولة', 'تفعيل_اشعار_المستوى', 'توقيف_اشعار_المستوى');
 
+const GE_FORMS = {
+    'قوانين': ['📜', 'قوانين المجموعة'],
+    'ضبط_قوانين': ['📜', 'قوانين المجموعة'],
+    'منشن_المشرفين': ['🚨', 'نداء المشرفين'],
+};
+const GF_FORMS = {
+    'توب_المستويات': ['📊', 'أعلى المستويات'],
+    'ميلادي': ['🎂', 'عيد ميلادك'],
+    'اقرب_ميلاد': ['🎉', 'أقرب أعياد الميلاد'],
+    'كبسولة': ['📦', 'كبسولة الزمن'],
+};
 // الأسماء الجديدة للأوامر (الأسماء القديمة تبقى تعمل)
 const RENAMED_CMDS = new Map(Object.entries({
     'ايقاف_الفرعية': 'حظر_البوتات', 'تشغيل_الفرعية': 'سماح_البوتات', 'حماية_البوتات': 'تعطيل_البوتات',
@@ -817,7 +829,7 @@ async function handleGroupExtraCommand({ sock, msg, from, sender, cmd, trimmedBo
     if (!GE_CMDS.has(base)) return false;
     const args = cmd.slice(base.length).trim();
     const isAdm = isSenderAdmin || isSenderDev;
-    const reply = (text, mentions) => sendBotMessage(sock, from, mentions ? { text, mentions } : { text }).catch(() => {});
+    const reply = (raw, mentions) => { const text = styledFor(GE_FORMS, base, raw); return sendBotMessage(sock, from, mentions ? { text, mentions } : { text }).catch(() => {}); };
     const adminOnly = () => reply('❌ هذا الأمر مخصص للمشرفين والمطور فقط لا غير!');
     ensureTrack(from);
 
@@ -1140,7 +1152,7 @@ async function handleGroupFunCommand({ sock, msg, from, sender, cmd, trimmedBody
     if (!GF_CMDS.has(base)) return false;
     const args = cmd.slice(base.length).trim();
     const isAdm = isSenderAdmin || isSenderDev;
-    const reply = (text, mentions) => sendBotMessage(sock, from, mentions ? { text, mentions } : { text }).catch(() => {});
+    const reply = (raw, mentions) => { const text = styledFor(GF_FORMS, base, raw); return sendBotMessage(sock, from, mentions ? { text, mentions } : { text }).catch(() => {}); };
     const now = Date.now();
 
     // ---------- تشغيل/إيقاف إشعار الترقية (مغلق افتراضياً) ----------
@@ -1360,7 +1372,7 @@ async function gfTick(sock) {
                 if (!isToday) continue;
                 e.last = today.key; saveGroupFun();
                 const age = e.y ? ` 🎈 وبلغت اليوم ${today.y - e.y} عاماً!` : '';
-                try { await sendBotMessage(sock, gid, { text: `🎂🎉 *كل عام وأنت بخير يا @${jid.split('@')[0]}!*${age}\n\nأسرة المجموعة كلها تتمنى لك عمراً مديداً وسنة مليئة بالسعادة 🥳💐`, mentions: [jid] }); } catch (err) {}
+                try { await sendBotMessage(sock, gid, { text: styled('🎂', 'عيد ميلاد سعيد', `🎂🎉 *كل عام وأنت بخير يا @${jid.split('@')[0]}!*${age}\n\nأسرة المجموعة كلها تتمنى لك عمراً مديداً وسنة مليئة بالسعادة 🥳💐`), mentions: [jid] }); } catch (err) {}
             }
         }
     }
@@ -1369,7 +1381,7 @@ async function gfTick(sock) {
     for (const c of due) {
         groupFun.capsules = groupFun.capsules.filter((x) => x !== c); saveGroupFun();
         const daysAgo = Math.max(1, Math.round((now - c.created) / 86400000));
-        try { await sendBotMessage(sock, c.g, { text: `⏳📦 *انفتحت كبسولة الزمن!*\n\n👤 كتبها @${c.jid.split('@')[0]} قبل ${daysAgo} يوم:\n\n«${c.text}»`, mentions: [c.jid] }); } catch (err) {}
+        try { await sendBotMessage(sock, c.g, { text: styled('📦', 'انفتحت كبسولة الزمن', `👤 كتبها @${c.jid.split('@')[0]} قبل ${daysAgo} يوم:\n\n${c.text}`), mentions: [c.jid] }); } catch (err) {}
     }
     // المزادات
     for (const [gid, a] of Object.entries(gfAuctions)) {
@@ -2887,15 +2899,15 @@ if (cmdBase === 'حزورة' || cmdBase === 'لغز') {
 
 if (cmd === 'دعاء') {    
     const randomDua = duaList[Math.floor(Math.random() * duaList.length)];
-    return sendBotMessage(sock, from, { text: `🤲 *دعاء مبارك:*\n\n${randomDua}` });    
+    return sendBotMessage(sock, from, { text: styled('🤲', 'دعاء مبارك', randomDua) });    
 }    
 if (cmd === 'ذكر') {    
     const randomDhikr = dhikrList[Math.floor(Math.random() * dhikrList.length)];
-    return sendBotMessage(sock, from, { text: `📿 *ذكر مبارك:* ${randomDhikr}` });    
+    return sendBotMessage(sock, from, { text: styled('📿', 'ذكر مبارك', randomDhikr) });    
 }    
 if (cmd === 'حديث') {    
     const randomHadith = hadithList[Math.floor(Math.random() * hadithList.length)];
-    return sendBotMessage(sock, from, { text: `☪️ *حديث نبوي شريف:*\n\n${randomHadith}` });    
+    return sendBotMessage(sock, from, { text: styled('☪️', 'حديث شريف', randomHadith) });    
 }    
 
 if (cmd === 'اذكار_الصباح' || cmd === 'أذكار_الصباح') {    
@@ -2926,9 +2938,9 @@ if (cmd === 'أذكار' || cmd === 'اذكار') {
     return sendBotMessage(sock, from, { text: `🌙 *الأوامر المتاحة للأذكار:\n\n.اذكار_الصباح\n.اذكار_المساء\n.اذكار_الاستيقاظ\n.اذكار_النوم\n.اذكار_الصلاة\n.اذكار_المسجد\n.اذكار_الوضوء\n.اذكار_الطعام\n.اذكار_السفر` });    
 }    
 
-if (cmd === 'نكتة') { return sendBotMessage(sock, from, { text: jokesList[Math.floor(Math.random() * jokesList.length)] }); }    
-if (cmd === 'ماذا_لو') { return sendBotMessage(sock, from, { text: whatIfList[Math.floor(Math.random() * whatIfList.length)] }); }    
-if (cmd === 'قول') { return sendBotMessage(sock, from, { text: `🗣️ *مقولة اليوم:* \n\n> "${quotesList[Math.floor(Math.random() * quotesList.length)]}"` }); }    
+if (cmd === 'نكتة') { return sendBotMessage(sock, from, { text: styled('😂', 'نكتة', jokesList[Math.floor(Math.random() * jokesList.length)]) }); }    
+if (cmd === 'ماذا_لو') { return sendBotMessage(sock, from, { text: styled('🤔', 'ماذا لو', whatIfList[Math.floor(Math.random() * whatIfList.length)]) }); }    
+if (cmd === 'قول') { return sendBotMessage(sock, from, { text: styled('🗣️', 'مقولة اليوم', `"${quotesList[Math.floor(Math.random() * quotesList.length)]}"`) }); }    
 if (cmdBase === 'شبيهك') {
     const target = getTargetUser(msg) || sender;
     const [likeName, likeNote] = lookAlikes[Math.floor(Math.random() * lookAlikes.length)];
