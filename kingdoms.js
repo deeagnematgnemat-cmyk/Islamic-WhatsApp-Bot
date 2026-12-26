@@ -3,8 +3,11 @@ import fs from 'fs';
 import path from 'path';
 import { generateWAMessageFromContent } from '@whiskeysockets/baileys';
 import { sendSectionWithButtons } from './menu.js';
+import { getImages, pixelate } from './anime.js';
+import { CHARACTERS } from './animeData.js';
+import { normAr } from './extras.js';
 
-export const kingdomCommandNames = ['الممالك', 'انشاء_نقابة', 'دعوة_للنقابة', 'عرض_الدعوات', 'طرد_من_النقابة', 'قبول_النقابة', 'رفض_النقابة'];
+export const kingdomCommandNames = ['الممالك', 'انشاء_نقابة', 'دعوة_للنقابة', 'عرض_الدعوات', 'طرد_من_النقابة', 'قبول_النقابة', 'رفض_النقابة', 'تحدي', 'اختار_للتحدي', 'توب_النقابات', 'قبول_التحدي', 'رفض_التحدي'];
 
 const COST = { create: 3500, invite: 1000, accept: 2000, view: 500, kick: 2000 };
 const MAX_MEMBERS = 3;
@@ -21,7 +24,13 @@ const SECTION_TEXT =
 ◦ 📬 .عرض_الدعوات (${COST.view} نقطة)
 ◦ 🚪 .طرد_من_النقابة @منشن (${COST.kick} نقطة)
 
+❖ 𝟎𝟐 ┊ التحديات
+◦ ⚔️ .تحدي @منشن (1000 نقطة لكل قائد)
+◦ 🗡️ .اختار_للتحدي انا / @منشن
+◦ 🏆 .توب_النقابات
+
 ملاحظات:
+• الفوز 3 نقاط، التعادل نقطة، الخسارة ناقص نقطة.
 • النقابة 3 أعضاء: القائد وعضوان.
 • قبول الدعوة يكلف ${COST.accept} نقطة.
 • الدعوة والطرد للقائد فقط.
@@ -43,9 +52,7 @@ const same = (a, b) => num(a) === num(b);
 const tag = (j) => `@${num(j)}`;
 const guildOf = (g, jid) => g.guilds.find((x) => x.members.some((m) => same(m, jid)));
 
-async function sendInvite(sock, from, invite, quoted) {
-    const text = `📨 *دعوة للنقابة*\n\nيا ${tag(invite.to)}، ${tag(invite.by)} يدعوك للانضمام إلى نقابته.\n\n> رقم الدعوة: ${invite.id}\n> تكلفة القبول: ${COST.accept} نقطة`;
-    const mentions = [invite.to, invite.by];
+async function sendChoice(sock, from, text, mentions, acceptId, rejectId, quoted) {
     const button = (label, id) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: label, id }) });
     try {
         const content = { viewOnceMessage: { message: {
@@ -54,26 +61,33 @@ async function sendInvite(sock, from, invite, quoted) {
                 header: { hasMediaAttachment: false },
                 body: { text },
                 contextInfo: { mentionedJid: mentions },
-                nativeFlowMessage: { buttons: [button('✅ قبول', `.قبول_النقابة ${invite.id}`), button('❌ رفض', `.رفض_النقابة ${invite.id}`)] }
+                nativeFlowMessage: { buttons: [button('✅ قبول', acceptId), button('❌ رفض', rejectId)] }
             }
         } } };
         const message = generateWAMessageFromContent(from, content, { userJid: sock.user.id });
         await sock.relayMessage(from, message.message, { messageId: message.key.id, additionalNodes: [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }] });
     } catch (e) {
-        console.error('تعذر إرسال أزرار الدعوة:', e?.message || e);
-        await sock.sendMessage(from, { text: `${text}\n\nللقبول: .قبول_النقابة ${invite.id}\nللرفض: .رفض_النقابة ${invite.id}`, mentions }, { quoted });
+        console.error('تعذر إرسال الأزرار:', e?.message || e);
+        await sock.sendMessage(from, { text: `${text}\n\nللقبول: ${acceptId}\nللرفض: ${rejectId}`, mentions }, { quoted });
     }
 }
+
+const sendInvite = (sock, from, invite, quoted) => sendChoice(sock, from,
+    `📨 *دعوة للنقابة*\n\nيا ${tag(invite.to)}، ${tag(invite.by)} يدعوك للانضمام إلى نقابته.\n\n> رقم الدعوة: ${invite.id}\n> تكلفة القبول: ${COST.accept} نقطة`,
+    [invite.to, invite.by], `.قبول_النقابة ${invite.id}`, `.رفض_النقابة ${invite.id}`, quoted);
 
 // تنفيذ أوامر المجموعة الواحدة بالترتيب حتى لا تُخصم النقاط مرتين
 const queues = new Map();
 
+function enqueue(from, job) {
+    const task = (queues.get(from) || Promise.resolve()).then(job).catch((e) => { console.error('خطأ قسم الممالك:', e?.message || e); });
+    queues.set(from, task);
+    return task;
+}
+
 export async function handleKingdomCommand(ctx) {
     if (!kingdomCommandNames.includes(ctx.cmdBase)) return false;
-    const previous = queues.get(ctx.from) || Promise.resolve();
-    const task = previous.then(() => run(ctx)).catch((e) => console.error('خطأ قسم الممالك:', e?.message || e));
-    queues.set(ctx.from, task);
-    await task;
+    await enqueue(ctx.from, () => run(ctx));
     return true;
 }
 
@@ -148,6 +162,8 @@ async function run({ sock, msg, from, sender, cmd, cmdBase, bank, getTarget, get
         return sendInvite(sock, from, invite, msg);
     }
 
+    if (await runChallenge({ sock, msg, from, sender, cmd, cmdBase, bank, getTarget, g, reply, afford, arg })) return;
+
     // قبول_النقابة / رفض_النقابة
     const invite = g.invites.find((i) => i.id === Number(arg));
     if (!invite) return reply('⚠️ هذه الدعوة لم تعد متاحة.');
@@ -169,4 +185,248 @@ async function run({ sock, msg, from, sender, cmd, cmdBase, bank, getTarget, get
     g.invites = g.invites.filter((i) => !same(i.to, sender));
     save();
     return reply(`✅ يا ${tag(invite.by)}، ${tag(sender)} قبل دعوتك وانضم إلى النقابة.`, mentions);
+}
+
+// ================================================================ التحديات
+const FEE = 1000;
+const WAIT = 10 * 60 * 1000;
+const ANSWER_TIME = 30 * 1000;
+const ROUNDS = 15;
+const MAX_ROUNDS = 30;   // إذا استمر التعادل حتى هنا ينتهي التحدي تعادلاً
+const matches = new Map();   // المجموعة -> المباراة الجارية
+let words = ['ناروتو', 'ساسكي', 'لوفي', 'زورو', 'ايتاتشي'];
+
+const botOf = (sock) => num(sock.user?.id);
+const guildByLeader = (g, jid) => g.guilds.find((x) => same(x.leader, jid));
+const challengeOf = (g, leader) => (g.challenges || []).find((c) => same(c.a, leader) || same(c.b, leader));
+const drop = (g, ch) => { g.challenges = g.challenges.filter((c) => c !== ch); save(); };
+const when = (t) => new Date(t).toLocaleString('ar-JO', { timeZone: 'Asia/Amman', day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// «5/1 9:30 مساء» بتوقيت الأردن
+function parseDate(text, now = Date.now()) {
+    const t = text.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+    const m = t.match(/^(\d{1,2})\s*[\/-]\s*(\d{1,2})\s+(\d{1,2})(?::(\d{2}))?\s*(صباحا?ً?|مساءا?ً?|ص|م)$/);
+    if (!m) return null;
+    const [, day, month, hour, minute = '0', half] = m;
+    if (+hour < 1 || +hour > 12 || +minute > 59 || +month < 1 || +month > 12) return null;
+    const h = (+hour % 12) + (half.startsWith('م') ? 12 : 0);
+    let year = new Date(now + 3 * 3600000).getUTCFullYear();
+    const build = () => Date.UTC(year, month - 1, +day, h - 3, +minute);
+    if (build() <= now) year++;
+    const result = build();
+    return new Date(result + 3 * 3600000).getUTCDate() === +day ? result : null;
+}
+
+function rate(g, winner, loser, draw = false) {
+    for (const [leader, points] of [[winner, draw ? 1 : 3], [loser, draw ? 1 : -1]]) {
+        const guild = guildByLeader(g, leader);
+        if (guild) guild.rating = (guild.rating || 0) + points;
+    }
+}
+
+async function runChallenge({ sock, msg, from, sender, cmd, cmdBase, bank, getTarget, g, reply, afford, arg }) {
+    g.challenges ||= [];
+    if (cmdBase === 'توب_النقابات') {
+        const top = [...g.guilds].sort((x, y) => (y.rating || 0) - (x.rating || 0)).slice(0, 10);
+        const list = top.map((x, i) => `> ${i + 1}. نقابة ${tag(x.leader)}: ${x.rating || 0} نقطة`).join('\n');
+        await reply(`🏆 *توب النقابات:*\n\n${list || '> لا توجد نقابات'}`, top.map((x) => x.leader));
+        return true;
+    }
+
+    if (cmdBase === 'تحدي') {
+        const mine = guildByLeader(g, sender);
+        const target = getTarget(msg);
+        if (!mine) await reply('❌ هذا الأمر لقائد النقابة فقط.');
+        else if (mine.members.length < MAX_MEMBERS) await reply('⚠️ يجب أن تكتمل نقابتك (3 أعضاء).');
+        else if (!target || same(target, sender)) await reply('⚠️ منشن قائد النقابة: `.تحدي @منشن`');
+        else if (!guildOf(g, target)) await reply('❌ مرفوض: هذا الشخص ليس لديه نقابة.');
+        else if (!guildByLeader(g, target)) await reply('❌ مرفوض: هذا الشخص ليس قائد نقابة.');
+        else if (guildByLeader(g, target).members.length < MAX_MEMBERS) await reply('⚠️ نقابة الخصم غير مكتملة.');
+        else if (challengeOf(g, sender) || challengeOf(g, target)) await reply('⚠️ إحدى النقابتين لديها تحدٍ قائم.');
+        else if (await afford(FEE)) {
+            g.challenges.push({ id: g.nextId++, a: sender, b: target, status: 'date', created: Date.now(), bot: botOf(sock) });
+            save();
+            await reply('🗓️ اكتب موعد التحدي (يوم/شهر الساعة صباح أو مساء) بتوقيت الأردن.\nمثال: `5/1 9:30 مساء`');
+        }
+        return true;
+    }
+
+    if (cmdBase === 'قبول_التحدي' || cmdBase === 'رفض_التحدي') {
+        const ch = g.challenges.find((c) => c.id === Number(arg) && c.status === 'pending');
+        if (!ch) { await reply('⚠️ هذا التحدي لم يعد متاحاً.'); return true; }
+        if (!same(ch.b, sender)) { await reply('❌ هذا التحدي ليس لك.'); return true; }
+        if (cmdBase === 'رفض_التحدي') {
+            drop(g, ch);
+            await bank.add(ch.a, FEE);
+            await reply(`❌ يا ${tag(ch.a)}، ${tag(sender)} رفض التحدي، ورجعت لك ${FEE} نقطة.`, [ch.a, sender]);
+            return true;
+        }
+        if (guildByLeader(g, ch.a)?.members.length !== MAX_MEMBERS || guildByLeader(g, ch.b)?.members.length !== MAX_MEMBERS) { await reply('⚠️ يجب أن تكون النقابتان مكتملتين.'); return true; }
+        if (!(await afford(FEE))) return true;
+        await bank.add(sender, -FEE);
+        ch.status = 'accepted'; save();
+        await reply(`⚔️ يا ${tag(ch.a)}، ${tag(sender)} قبل التحدي.\n🗓️ الموعد: ${when(ch.time)}`, [ch.a, sender]);
+        return true;
+    }
+
+    if (cmdBase === 'اختار_للتحدي') {
+        const ch = challengeOf(g, sender);
+        const guild = guildByLeader(g, sender);
+        if (!guild || !ch) { await reply('❌ لا يوجد تحدٍ لك كقائد.'); return true; }
+        if (ch.status !== 'waiting') { await reply('⚠️ الاختيار يكون عند حلول موعد التحدي.'); return true; }
+        if (guild.members.length < MAX_MEMBERS) { await reply('⚠️ نقابتك غير مكتملة.'); return true; }
+        const fighter = arg === 'انا' ? sender : getTarget(msg);
+        if (!fighter || !guild.members.some((m) => same(m, fighter))) { await reply('⚠️ اكتب `.اختار_للتحدي انا` أو منشن أحد عضوي نقابتك.'); return true; }
+        ch[same(ch.a, sender) ? 'fa' : 'fb'] = fighter;
+        save();
+        await reply(`🗡️ تم اختيار ${tag(fighter)}.`, [fighter]);
+        if (ch.fa && ch.fb) startMatch(sock, from, ch);
+        return true;
+    }
+    return false;
+}
+
+function startMatch(sock, from, ch) {
+    ch.status = 'playing'; save();
+    const types = ['image', 'write', 'split', 'eyes', 'guess'].flatMap((t) => [t, t, t]).sort(() => Math.random() - 0.5);
+    const match = { sock, ch, types, round: 0, score: [0, 0], question: null };
+    matches.set(from, match);
+    sock.sendMessage(from, { text: `⚔️ *بدأ التحدي!*\n${tag(ch.fa)} ضد ${tag(ch.fb)}\n\n> ${ROUNDS} فعالية، و30 ثانية لكل جواب.`, mentions: [ch.fa, ch.fb] })
+        .catch(() => {}).then(() => setTimeout(() => nextRound(from, match), 3000));
+}
+
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+async function buildQuestion(type) {
+    if (type === 'write' || type === 'split') {
+        const word = pick(words);
+        return type === 'write'
+            ? { text: `✍️ *كتابة*\nاكتب: ${word}`, answers: [word], shown: word }
+            : { text: `✂️ *تفكيك*\nفكك: ${word}`, split: word, shown: [...word.replace(/\s/g, '')].join(' ') };
+    }
+    const titles = { image: '🖼️ *معرفة الصورة*', eyes: '👁️ *عين*', guess: '🕵️ *خمن الشخصية*' };
+    try {
+        const character = pick(CHARACTERS);
+        const suffix = type === 'eyes' ? ' anime eyes close up' : ' anime';
+        const [image] = await getImages(character.q + suffix, 1, character.q);
+        if (!image) throw new Error('no image');
+        return { text: `${titles[type]}\nمن هذه الشخصية؟`, image: type === 'guess' ? await pixelate(image, 18) : image, answers: [...character.ar, ...character.en], shown: character.ar[0] };
+    } catch (e) { return buildQuestion('write'); }
+}
+
+async function nextRound(from, match) {
+    if (matches.get(from) !== match) return;
+    const [x, y] = match.score;
+    if ((match.round >= ROUNDS && x !== y) || match.round >= MAX_ROUNDS) return finish(from, match);
+    const type = match.types[match.round] || pick(match.types);
+    match.round++;
+    try {
+        const q = await buildQuestion(type);
+        const caption = `${q.text}\n\n> الفعالية ${match.round} ┊ ⏳ 30 ثانية`;
+        await match.sock.sendMessage(from, q.image ? { image: Buffer.isBuffer(q.image) ? q.image : { url: q.image }, caption } : { text: caption });
+        match.question = q;
+        q.timer = setTimeout(async () => {
+            if (match.question !== q) return;
+            match.question = null;
+            await match.sock.sendMessage(from, { text: `⏰ انتهى الوقت. الإجابة: ${q.shown}` }).catch(() => {});
+            nextRound(from, match);
+        }, ANSWER_TIME);
+    } catch (e) {
+        console.error('خطأ فعالية التحدي:', e?.message || e);
+        setTimeout(() => nextRound(from, match), 5000);
+    }
+}
+
+async function finish(from, match) {
+    matches.delete(from);
+    const { ch, score: [x, y], sock } = match;
+    const g = data[from];
+    const draw = x === y;
+    const winner = x >= y ? ch.a : ch.b;
+    const loser = x >= y ? ch.b : ch.a;
+    rate(g, winner, loser, draw);
+    drop(g, ch);
+    const result = draw ? '🤝 انتهى التحدي بالتعادل، نقطة لكل نقابة.' : `🏆 فازت نقابة ${tag(winner)} (+3)\nوخسرت نقابة ${tag(loser)} (-1)`;
+    await sock.sendMessage(from, { text: `${result}\n\n> النتيجة: ${x} - ${y}`, mentions: [winner, loser] }).catch(() => {});
+}
+
+// موعد التحدي وأجوبة المتنافسين (رسائل بدون نقطة)
+export async function handleKingdomAnswer({ sock, msg, from, sender, trimmedBody, bank }) {
+    const g = data[from];
+    if (!g?.challenges?.length) return false;
+
+    const draft = g.challenges.find((c) => c.status === 'date' && same(c.a, sender) && c.bot === botOf(sock));
+    if (draft) {
+        const time = parseDate(trimmedBody);
+        if (!time) return false;
+        await enqueue(from, async () => {
+            if (draft.status !== 'date') return;
+            if (((await bank.get(sender)) || 0) < FEE) { drop(g, draft); await sock.sendMessage(from, { text: '❌ رصيدك لا يكفي للتحدي.' }); return; }
+            await bank.add(sender, -FEE);
+            Object.assign(draft, { status: 'pending', time }); save();
+            await sendChoice(sock, from, `⚔️ *تحدي نقابات*\n\nيا ${tag(draft.b)}، ${tag(draft.a)} يتحداك.\n🗓️ الموعد: ${when(time)} (الأردن)\n> تكلفة القبول: ${FEE} نقطة`,
+                [draft.b, draft.a], `.قبول_التحدي ${draft.id}`, `.رفض_التحدي ${draft.id}`, msg);
+        });
+        return true;
+    }
+
+    const match = matches.get(from);
+    const q = match?.question;
+    if (!q || match.sock !== sock) return false;
+    const side = same(sender, match.ch.fa) ? 0 : same(sender, match.ch.fb) ? 1 : -1;
+    if (side < 0) return false;
+    let right;
+    if (q.split) {
+        const parts = trimmedBody.split(/\s+/);
+        right = parts.every((p) => [...p].length === 1) && normAr(parts.join('')) === normAr(q.split.replace(/\s/g, ''));
+    } else right = q.answers.some((answer) => normAr(answer) === normAr(trimmedBody));
+    if (!right) return false;
+    clearTimeout(q.timer);
+    match.question = null;
+    match.score[side]++;
+    await sock.sendMessage(from, { text: `✅ ${tag(sender)} أجاب صح.\n> النتيجة: ${match.score[0]} - ${match.score[1]}`, mentions: [sender] }, { quoted: msg }).catch(() => {});
+    setTimeout(() => nextRound(from, match), 3000);
+    return true;
+}
+
+async function tick(sock, bank, from, now = Date.now()) {
+    const g = data[from];
+        for (const ch of [...(g.challenges || [])]) {
+            if (ch.bot !== botOf(sock)) continue;
+            const points = bank.forGroup(from);
+            const both = [ch.a, ch.b];
+            const say = (text) => sock.sendMessage(from, { text, mentions: both }).catch(() => {});
+            if (ch.status === 'date' && now - ch.created > WAIT) drop(g, ch);
+            else if (ch.status === 'pending' && now >= ch.time) {
+                drop(g, ch);
+                await points.add(ch.a, FEE);
+                await say(`⌛ أُلغي تحدي ${tag(ch.a)} لأن ${tag(ch.b)} لم يرد، ورجعت النقاط.`);
+            } else if (ch.status === 'accepted' && now >= ch.time) {
+                Object.assign(ch, { status: 'waiting', until: now + WAIT }); save();
+                await say(`🔔 *حان وقت التحدي!*\n${tag(ch.a)} ${tag(ch.b)}\nأمامكم 10 دقائق: \`.اختار_للتحدي انا\` أو منشن عضو.`);
+            } else if (ch.status === 'waiting' && now >= ch.until) {
+                drop(g, ch);
+                if (!ch.fa && !ch.fb) {
+                    await points.add(ch.a, FEE); await points.add(ch.b, FEE);
+                    await say(`🚫 أُلغي التحدي لعدم حضور ${tag(ch.a)} و${tag(ch.b)}، ورجعت النقاط.`);
+                } else {
+                    const winner = ch.fa ? ch.a : ch.b;
+                    const loser = ch.fa ? ch.b : ch.a;
+                    rate(g, winner, loser); save();
+                    await say(`🏆 فازت نقابة ${tag(winner)} (+3) لغياب ${tag(loser)} (-1).`);
+                }
+            } else if (ch.status === 'playing' && matches.get(from)?.ch !== ch) startMatch(sock, from, ch);   // بعد إعادة التشغيل
+        }
+}
+
+const tickers = new Map();
+export function setupKingdomChallenges(sock, bank, wordList) {
+    if (wordList?.length) words = wordList;
+    sock.ev.on('connection.update', ({ connection }) => {
+        if (connection === 'close') { clearInterval(tickers.get(sock)); tickers.delete(sock); return; }
+        if (connection !== 'open' || tickers.has(sock)) return;
+        tickers.set(sock, setInterval(() => {
+            for (const from of Object.keys(data)) enqueue(from, () => tick(sock, bank, from));
+        }, 20000));
+    });
 }
