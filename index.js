@@ -1,3 +1,4 @@
+import { handleMaintenanceCommand, maintenanceCommandNames } from './maintenance.js';
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 import { styled, styledFor } from './forms.js';
 import * as BaileysNs from '@whiskeysockets/baileys';
@@ -570,6 +571,7 @@ validCommands.push('تفاعل_فرعي', 'ارفعني');
 validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتراضي');
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
 validCommands.push(...emergencyCommandNames);
+validCommands.push(...maintenanceCommandNames);
 validCommands.push('قوانين', 'ضبط_قوانين', 'منشن_المشرفين', 'حظر_اكواد', 'سماح_اكواد', 'غير_المتفاعلين', 'طرد_غير_المتفاعلين', 'قفل_مؤقت', 'جدولة_قفل');
 validCommands.push('مستواي', 'توب_المستويات', 'تايتن', 'اهجم', 'توب_المهاجمين', 'ميلادي', 'اقرب_ميلاد', 'بطاقتي', 'مزاد', 'زايد', 'كبسولة', 'تفعيل_اشعار_المستوى', 'توقيف_اشعار_المستوى');
 
@@ -2254,6 +2256,7 @@ logBotAction(`استخدام أمر (${cmd}) من قبل العضو ${cleanSende
 
 if (await handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev })) return;
 if (await handleEmergencyCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text, mentions) => sendBotMessage(sock, from, { text, ...(mentions ? { mentions } : {}) }) })) return;
+if (await handleMaintenanceCommand({ sock, msg, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text) => sendBotMessage(sock, from, { text }) })) return;
 
 if (!isGroup && await handleAnimePrivate({ sock, msg, from, sender, isGroup, cmd, cmdBase, bank: animeBank })) return;
 
