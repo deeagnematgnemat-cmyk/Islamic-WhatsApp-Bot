@@ -7,9 +7,9 @@ import { getImages, pixelate } from './anime.js';
 import { CHARACTERS } from './animeData.js';
 import { normAr } from './extras.js';
 
-export const kingdomCommandNames = ['الممالك', 'انشاء_نقابة', 'دعوة_للنقابة', 'عرض_الدعوات', 'طرد_من_النقابة', 'قبول_النقابة', 'رفض_النقابة', 'تحدي', 'اختار_للتحدي', 'توب_النقابات', 'قبول_التحدي', 'رفض_التحدي', 'عرض_التحديات', 'انهاء_التحدي', 'شرح_النقابات'];
+export const kingdomCommandNames = ['الممالك', 'انشاء_نقابة', 'دعوة_للنقابة', 'عرض_الدعوات', 'طرد_من_النقابة', 'قبول_النقابة', 'رفض_النقابة', 'تحدي', 'اختار_للتحدي', 'توب_النقابات', 'قبول_التحدي', 'رفض_التحدي', 'عرض_التحديات', 'انهاء_التحدي', 'شرح_النقابات', 'الغاء_التحدي', 'مغادرة_النقابة', 'حل_النقابة', 'نقابتي'];
 
-const COST = { create: 3500, invite: 1000, accept: 2000, view: 500, kick: 2000 };
+const COST = { create: 3500, invite: 1000, accept: 2000, view: 500, kick: 2000, leave: 1500, dissolve: 3500 };
 const MAX_MEMBERS = 3;
 const FILE = path.join('database', 'guilds.json');
 
@@ -23,6 +23,9 @@ const SECTION_TEXT =
 ◦ 📨 .دعوة_للنقابة @منشن (${COST.invite} نقطة)
 ◦ 📬 .عرض_الدعوات (${COST.view} نقطة)
 ◦ 🚪 .طرد_من_النقابة @منشن (${COST.kick} نقطة)
+◦ 🚶 .مغادرة_النقابة (${COST.leave} نقطة)
+◦ 💥 .حل_النقابة (${COST.dissolve} نقطة)
+◦ 🛡️ .نقابتي
 
 ❖ 𝟎𝟐 ┊ التحديات
 ◦ ⚔️ .تحدي @منشن (1000 نقطة لكل قائد)
@@ -30,12 +33,13 @@ const SECTION_TEXT =
 ◦ 🏆 .توب_النقابات
 ◦ 📬 .عرض_التحديات
 ◦ 🏳️ .انهاء_التحدي
+◦ ↩️ .الغاء_التحدي
 
 ملاحظات:
 • الفوز 3 نقاط، التعادل نقطة، الخسارة ناقص نقطة.
 • النقابة 3 أعضاء: القائد وعضوان.
 • قبول الدعوة يكلف ${COST.accept} نقطة.
-• الدعوة والطرد للقائد فقط.
+• الدعوة والطرد وحل النقابة للقائد فقط.
 
 ┈┈┈┈┈┈┈┈┈
 𝑲𝑰𝑵𝑮𝑫𝑶𝑴𝑺`;
@@ -56,6 +60,10 @@ const GUIDE_TEXT =
 • النقابة: القائد وعضوان، ولا ينضم الشخص لأكثر من نقابة.
 • \`.دعوة_للنقابة @منشن\` للقائد فقط بـ 1000 نقطة.
 • \`.طرد_من_النقابة @منشن\` للقائد فقط بـ 2000 نقطة.
+• \`.مغادرة_النقابة\` للعضو بـ 1500 نقطة، ولا يغادر من اختير للنزال حتى ينتهي التحدي.
+• \`.حل_النقابة\` للقائد فقط بـ 3500 نقطة، وتُحذف النقابة ونقاط تقييمها. لا تُحل وعليها تحدٍ مقبول، والتحديات المعلقة تُلغى وترجع رسومها للمتحدي.
+• \`.نقابتي\` يعرض القائد والأعضاء والنقاط والتحدي القادم مجاناً.
+• إذا خرج القائد من المجموعة تنتقل القيادة لأقدم عضو، وإذا لم يبقَ أعضاء تُحل النقابة تلقائياً دون رسوم.
 
 *📨 دعوات الانضمام*
 • القبول بـ 2000 نقطة.
@@ -92,6 +100,9 @@ const GUIDE_TEXT =
 • التعادل: +1 لكل نقابة
 • الخسارة: -1
 • رسوم التحدي الملعوب لا ترجع.
+
+*↩️ إلغاء التحدي*
+\`.الغاء_التحدي\` للقائد المتحدي قبل أن يقبله الخصم: يُلغى دون خسارة نقاط، وترجع الـ 1000.
 
 *🏳️ الانسحاب*
 \`.انهاء_التحدي\` للقائد بعد قبول التحدي: تخسر نقطة، ويأخذ الخصم 3، ولا ترجع الرسوم.
@@ -224,6 +235,39 @@ async function run({ sock, msg, from, sender, cmd, cmdBase, bank, getTarget, get
         return sendInvite(sock, from, invite, msg);
     }
 
+    if (cmdBase === 'نقابتي') {
+        const guild = guildOf(g, sender);
+        if (!guild) return reply('❌ لست في نقابة.');
+        const others = guild.members.filter((m) => !same(m, guild.leader));
+        const next = (g.challenges || []).filter((c) => ACTIVE.includes(c.status) && (same(c.a, guild.leader) || same(c.b, guild.leader)))[0];
+        const rival = next && (same(next.a, guild.leader) ? next.b : next.a);
+        return reply(`🛡️ *نقابتك*\n\n👑 القائد: ${tag(guild.leader)}\n👥 الأعضاء: ${others.map(tag).join('، ') || 'لا يوجد'}\n🏆 النقاط: ${guild.rating || 0}\n⚔️ التحدي القادم: ${next ? `ضد ${tag(rival)} ┊ ${when(next.time)} (الأردن)` : 'لا يوجد'}`,
+            [guild.leader, ...others, ...(rival ? [rival] : [])]);
+    }
+
+    if (cmdBase === 'مغادرة_النقابة') {
+        const guild = guildOf(g, sender);
+        if (!guild) return reply('❌ لست في نقابة.');
+        if (same(guild.leader, sender)) return reply('⚠️ أنت القائد، استخدم `.حل_النقابة`');
+        const ch = challengeOf(g, guild.leader);
+        if (ch && (same(ch.fa, sender) || same(ch.fb, sender))) return reply('⚠️ أنت المختار للنزال، لا يمكنك المغادرة حتى ينتهي التحدي.');
+        if (!(await afford(COST.leave))) return;
+        await bank.add(sender, -COST.leave);
+        guild.members = guild.members.filter((m) => !same(m, sender));
+        save();
+        return reply(`🚶 غادر ${tag(sender)} النقابة (-${COST.leave} نقطة).`, [sender, guild.leader]);
+    }
+
+    if (cmdBase === 'حل_النقابة') {
+        const guild = guildOf(g, sender);
+        if (!guild || !same(guild.leader, sender)) return reply('❌ هذا الأمر لقائد النقابة فقط.');
+        if (challengeOf(g, guild.leader)) return reply('⚠️ لديكم تحدٍ مقبول لم ينتهِ، أنهِه أولاً.');
+        if (!(await afford(COST.dissolve))) return;
+        await bank.add(sender, -COST.dissolve);
+        await removeGuild(g, guild, bank);
+        return reply(`💥 تم حل نقابة ${tag(sender)} (-${COST.dissolve} نقطة).`, guild.members);
+    }
+
     if (await runChallenge({ sock, msg, from, sender, cmd, cmdBase, bank, getTarget, g, reply, afford, arg })) return;
 
     // قبول_النقابة / رفض_النقابة
@@ -328,6 +372,17 @@ async function runChallenge({ sock, msg, from, sender, cmd, cmdBase, bank, getTa
             if (!ch) await reply('⚠️ رقم التحدي غير صحيح.');
             else await sendChallenge(sock, from, ch, msg);
         }
+        return true;
+    }
+
+    if (cmdBase === 'الغاء_التحدي') {
+        if (!guildByLeader(g, sender)) { await reply('❌ هذا الأمر لقائد النقابة فقط.'); return true; }
+        const ch = g.challenges.find((c) => ['date', 'pending'].includes(c.status) && same(c.a, sender));
+        if (!ch) { await reply(challengeOf(g, sender) ? '⚠️ التحدي مقبول، للانسحاب استخدم `.انهاء_التحدي`' : '❌ لا يوجد تحدٍ معلق أرسلته.'); return true; }
+        const paid = ch.status === 'pending';
+        drop(g, ch);
+        if (paid) await bank.add(sender, FEE);
+        await reply(`↩️ ألغى ${tag(sender)} تحديه لـ ${tag(ch.b)}${paid ? `، ورجعت له ${FEE} نقطة` : ''}.`, [sender, ch.b]);
         return true;
     }
 
@@ -515,9 +570,63 @@ async function tick(sock, bank, from, now = Date.now()) {
         }
 }
 
+// حذف النقابة مع دعواتها وتحدياتها، وإرجاع رسوم التحديات لأصحابها
+async function removeGuild(g, guild, bank) {
+    const { leader } = guild;
+    for (const ch of [...(g.challenges || [])]) {
+        if (!same(ch.a, leader) && !same(ch.b, leader)) continue;
+        drop(g, ch);
+        // المعلق: ترجع للمتحدي. المقبول: ترجع للطرف الآخر
+        if (ch.status === 'pending') await bank.add(ch.a, FEE);
+        else if (ACTIVE.includes(ch.status)) await bank.add(same(ch.a, leader) ? ch.b : ch.a, FEE);
+    }
+    g.guilds = g.guilds.filter((x) => x !== guild);
+    g.invites = g.invites.filter((i) => !same(i.by, leader));
+    save();
+}
+
+// خروج القائد من المجموعة: تنتقل القيادة لأقدم عضو، أو تُحل النقابة
+async function leaderLeft(sock, bank, from, ids) {
+    const g = data[from];
+    const gone = (j) => ids.some((id) => same(id, j));
+    for (const guild of [...(g?.guilds || [])]) {
+        const old = guild.leader;
+        if (!gone(old)) continue;
+        const heir = guild.members.find((m) => !gone(m));
+        let text;
+        if (!heir) {
+            const match = matches.get(from);
+            if (match && (same(match.ch.a, old) || same(match.ch.b, old))) { clearTimeout(match.question?.timer); matches.delete(from); }
+            await removeGuild(g, guild, bank.forGroup(from));
+            text = `💥 غادر القائد ${tag(old)}، فحُلّت نقابته تلقائياً.`;
+        } else {
+            guild.leader = heir;
+            guild.members = guild.members.filter((m) => !same(m, old));
+            g.invites = g.invites.filter((i) => !same(i.by, old));
+            for (const ch of [...(g.challenges || [])]) {
+                if (ch.status === 'date' && same(ch.a, old)) { drop(g, ch); continue; }
+                if (same(ch.a, old)) ch.a = heir;
+                if (same(ch.b, old)) ch.b = heir;
+                if (ch.status !== 'playing') {
+                    if (same(ch.fa, old)) delete ch.fa;
+                    if (same(ch.fb, old)) delete ch.fb;
+                }
+            }
+            save();
+            text = `👑 غادر القائد ${tag(old)}، وانتقلت قيادة النقابة إلى ${tag(heir)}.`;
+        }
+        await sock.sendMessage(from, { text, mentions: heir ? [old, heir] : [old] }).catch(() => {});
+    }
+}
+
 const tickers = new Map();
 export function setupKingdomChallenges(sock, bank, wordList) {
     if (wordList?.length) words = wordList;
+    sock.ev.on('group-participants.update', ({ id, action, participants }) => {
+        if (action !== 'remove') return;
+        const ids = (participants || []).flatMap((p) => (typeof p === 'string' ? [p] : [p?.id, p?.phoneNumber, p?.lid, p?.jid])).filter(Boolean);
+        enqueue(id, () => leaderLeft(sock, bank, id, ids));
+    });
     sock.ev.on('connection.update', ({ connection }) => {
         if (connection === 'close') { clearInterval(tickers.get(sock)); tickers.delete(sock); return; }
         if (connection !== 'open' || tickers.has(sock)) return;
