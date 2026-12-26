@@ -16,6 +16,7 @@ import { handleWebsite } from './website.js';
 import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
 import { initSubBots, isInstallStopped, setInstallStopped, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks, SITE_URL } from './subbot.js';
 import { handleEmergencyCommand, setupEmergencyShield, emergencyCommandNames } from './emergency.js';
+import { handleKingdomCommand, kingdomCommandNames } from './kingdoms.js';
 import { sendFormWithButtons, sendDevInfoWithButton, getButtonId, sendSectionWithButtons, sendSectionsList, setForwardContextProvider, protectionButton } from './menu.js';
 import { handleFeatureCommand, featureCommandNames, isFeatureLinkCommand, collectPackImages, handleAIReply } from './features.js';
 import { handleToolsCommand, toolsCommandNames, isToolsLinkCommand, setupReminders } from './tools.js';
@@ -572,6 +573,7 @@ validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتر�
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
 validCommands.push(...emergencyCommandNames);
 validCommands.push(...maintenanceCommandNames);
+validCommands.push(...kingdomCommandNames);
 validCommands.push('قوانين', 'ضبط_قوانين', 'منشن_المشرفين', 'حظر_اكواد', 'سماح_اكواد', 'غير_المتفاعلين', 'طرد_غير_المتفاعلين', 'قفل_مؤقت', 'جدولة_قفل');
 validCommands.push('مستواي', 'توب_المستويات', 'تايتن', 'اهجم', 'توب_المهاجمين', 'ميلادي', 'اقرب_ميلاد', 'بطاقتي', 'مزاد', 'زايد', 'كبسولة', 'تفعيل_اشعار_المستوى', 'توقيف_اشعار_المستوى');
 
@@ -2257,6 +2259,7 @@ logBotAction(`استخدام أمر (${cmd}) من قبل العضو ${cleanSende
 if (await handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev })) return;
 if (await handleEmergencyCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text, mentions) => sendBotMessage(sock, from, { text, ...(mentions ? { mentions } : {}) }) })) return;
 if (await handleMaintenanceCommand({ sock, msg, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text) => sendBotMessage(sock, from, { text }) })) return;
+if (await handleKingdomCommand({ sock, msg, from, sender, cmd, cmdBase, bank: animeBank, getTarget: getTargetUser, getUserProfilePic })) return;
 
 if (!isGroup && await handleAnimePrivate({ sock, msg, from, sender, isGroup, cmd, cmdBase, bank: animeBank })) return;
 
