@@ -1,0 +1,36 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>بنك إيرين</title>
+<link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f2f3f5;--fg:#1d1620;--mute:#6d6470;--line:#d9d5dc;--box:#fff;--wine:#6a1237;--gold:#e2bd5b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#161118;--fg:#f1ebf2;--mute:#a99fac;--line:#382f3b;--box:#211a24;--wine:#841c48}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#161118;--fg:#f1ebf2;--mute:#a99fac;--line:#382f3b;--box:#211a24;--wine:#841c48}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--fg);font:16px/1.6 'IBM Plex Sans Arabic',Tahoma,sans-serif}
+main{max-width:460px;margin:auto;padding:20px 16px}h1{font:600 30px 'Reem Kufi',Tahoma,sans-serif}
+p{color:var(--mute);font-size:13px}
+.card[hidden]{display:none}.card{background:var(--wine);color:#fff;border-radius:18px;padding:20px;margin:14px 0;aspect-ratio:1.6;display:flex;flex-direction:column;justify-content:space-between;border-bottom:6px solid var(--gold)}
+.card b{font:600 26px 'Reem Kufi',Tahoma,sans-serif}.card strong{font-size:34px;color:var(--gold)}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--box);color:var(--fg);margin-bottom:8px}
+ul{list-style:none;padding:0}li button{width:100%;font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px solid var(--line);padding:12px 4px;cursor:pointer}
+li button[aria-pressed=true]{background:var(--box);border-inline-start:4px solid var(--gold);padding-inline-start:10px}
+.n{color:var(--mute);width:28px;text-align:start}.t{flex:1;text-align:start;font-weight:600}
+</style></head><body><main>
+<h1>بنك إيرين 🍷</h1><div class="card" id="card" aria-live="polite"></div>
+<select id="g" aria-label="المجموعة"></select>
+<input id="q" type="search" placeholder="ابحث باللقب" aria-label="ابحث باللقب">
+<p id="sum"></p><ul id="list"></ul>
+</main><script>
+const $=id=>document.getElementById(id),f=n=>n.toLocaleString('en-US');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';');
+let G=[],sel=0;
+function draw(){const m=G[$('g').value]||[];if(sel>=m.length)sel=0;const s=m[sel],q=$('q').value.trim();
+$('card').hidden=!s;
+if(s)$('card').innerHTML=`<div class="row"><b>${esc(s[0])}</b><span>المركز ${sel+1}</span></div><div><strong>${f(s[1])}</strong> نقطة</div><div class="row"><span>رقم الحساب</span><bdi dir="ltr">${esc(s[2])}</bdi></div>`;
+$('sum').textContent=m.length?`${m.length} أعضاء، مجموع الأرصدة ${f(m.reduce((a,x)=>a+x[1],0))} نقطة`:'لا توجد ألقاب مسجلة بعد.';
+$('list').innerHTML=m.map((x,i)=>[x,i]).filter(([x])=>x[0].includes(q)).map(([x,i])=>`<li><button class="row" data-i="${i}" aria-pressed="${i==sel}"><span class="n">${i+1}</span><span class="t">${esc(x[0])}</span><span>${f(x[1])}</span></button></li>`).join('')}
+async function load(){try{G=await(await fetch('/api/bank')).json();const v=+$('g').value||0;$('g').innerHTML=G.map((_,i)=>`<option value="${i}">المجموعة ${i+1}</option>`).join('');$('g').value=v<G.length?v:0;draw()}catch(e){$('sum').textContent='تعذر تحميل البيانات، حدّث الصفحة.'}}
+$('list').onclick=e=>{const b=e.target.closest('button');if(b){sel=+b.dataset.i;draw()}};
+$('g').onchange=()=>{sel=0;$('q').value='';draw()};$('q').oninput=draw;load();setInterval(load,15000);
+</script></body></html>
