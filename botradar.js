@@ -1,3 +1,4 @@
+import { styled } from './forms.js';
 // رادار البوتات: .كشف_البوتات و .طرد_البوتات
 import fs from 'fs';
 
@@ -35,6 +36,8 @@ export function trackBots(sock, messages) {
 }
 
 export async function handleBotRadar({ sock, from, sender, cmdBase, isSenderAdmin, isSenderDev, isDeveloper, mainNumber, subSocks, reply }) {
+    const send = reply;
+    reply = (text, mentions) => send(styled('📡', 'رادار البوتات', text), mentions);
     if (!botRadarCommandNames.includes(cmdBase)) return false;
     if (!isSenderAdmin && !isSenderDev) { await reply('❌ هذا الأمر مخصص للمشرفين والمطور فقط لا غير!'); return true; }
     try {
