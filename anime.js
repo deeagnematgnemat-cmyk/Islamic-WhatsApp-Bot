@@ -382,7 +382,7 @@ async function openLobby(ctx, type) {
     const host = mkPlayer(ctx);
     const hostNick = parseNick(ctx);
     if (hostNick && norm(hostNick)) host.nick = hostNick;
-    const g = { type, phase: 'lobby', sock, from, bank: ctx.bank, host: host.jid, hostIds: host.ids, players: [host], min: type === 'mafia' ? 5 : 3 };
+    const g = { type, phase: 'lobby', sock, from, bank: ctx.bank?.forGroup(from), host: host.jid, hostIds: host.ids, players: [host], min: type === 'mafia' ? 5 : 3 };
     games.set(from, g);
     const isMafia = type === 'mafia';
     const text = box(isMafia ? '🥷' : '🕶️', isMafia ? 'مَـافِـيَـا الأَكَـاتْـسُـكِـي' : 'بَـرَّا الـسَّـالِـفَـة (أَنْـمِـي)',
@@ -669,7 +669,7 @@ async function baraResult(g, kind, outsider, voted) {
 async function startRounds(ctx, kind, items, rounds, titleBox) {
     const { sock, from } = ctx;
     if (games.has(from) || ctx.hasActiveGame?.()) return sock.sendMessage(from, { text: '⚠️ توجد لعبة أو فعالية قيد التشغيل! اكتبوا ' + bt('.انهاء_اللعبة') });
-    const g = { type: kind, sock, from, bank: ctx.bank, hostIds: idsOf(ctx), items: shuffle(items).slice(0, rounds), idx: -1, scores: {}, names: {} };
+    const g = { type: kind, sock, from, bank: ctx.bank?.forGroup(from), hostIds: idsOf(ctx), items: shuffle(items).slice(0, rounds), idx: -1, scores: {}, names: {} };
     games.set(from, g);
     await sock.sendMessage(from, { text: titleBox(g.items.length) });
     g.timer2 = setTimeout(() => nextRound(g), 2500);
@@ -707,7 +707,7 @@ async function finishRounds(g) {
 async function bombStart(ctx) {
     const { sock, from, sender } = ctx;
     if (games.has(from) || ctx.hasActiveGame?.()) return sock.sendMessage(from, { text: '⚠️ توجد لعبة قيد التشغيل! اكتبوا ' + bt('.انهاء_اللعبة') });
-    const g = { type: 'bomb', sock, from, bank: ctx.bank, hostIds: idsOf(ctx), holder: sender, passes: 0 };
+    const g = { type: 'bomb', sock, from, bank: ctx.bank?.forGroup(from), hostIds: idsOf(ctx), holder: sender, passes: 0 };
     games.set(from, g);
     const fuse = 25000 + Math.floor(Math.random() * 30000);
     g.timer = setTimeout(() => bombExplode(g), fuse);
@@ -829,7 +829,7 @@ async function xoOpen(ctx) {
     if (games.has(from) || ctx.hasActiveGame?.()) return sock.sendMessage(from, { text: '⚠️ توجد لعبة قيد التشغيل! اكتبوا ' + bt('.انهاء_اللعبة') });
     const host = mkPlayer(ctx);
     const target = ctx.getTarget?.(ctx.msg);
-    const g = { type: 'xo', phase: 'lobby', sock, from, bank: ctx.bank, host: host.jid, hostIds: host.ids, players: [host], board: Array(9).fill(null), turn: 0, targetJid: target || null, targetNum: target ? num(target) : null };
+    const g = { type: 'xo', phase: 'lobby', sock, from, bank: ctx.bank?.forGroup(from), host: host.jid, hostIds: host.ids, players: [host], board: Array(9).fill(null), turn: 0, targetJid: target || null, targetNum: target ? num(target) : null };
     games.set(from, g);
     g.timer = setTimeout(() => { if (games.get(from) === g && g.phase === 'lobby') { endGame(g); say(g, '⌛ لم ينضم أحد — أُلغي التحدي.'); } }, 60000);
     await sock.sendMessage(from, {
@@ -888,7 +888,7 @@ async function charGame(ctx, mode) {
     const ready = mode === 'eyes' ? nextEyes : null;
     if (ready) nextEyes = null;
     let ch = ready ? ready.ch : rnd(CHARACTERS);
-    const g = { type: 'char', mode, sock, from, bank: ctx.bank, hostIds: idsOf(ctx), ch, answers: [...ch.ar, ...ch.en], solved: false, nextCmd: (mode === 'blur' ? '.خمن_الشخصية' : mode === 'album' ? '.معرفة_الشخصية' : '.عين') + ' next' };
+    const g = { type: 'char', mode, sock, from, bank: ctx.bank?.forGroup(from), hostIds: idsOf(ctx), ch, answers: [...ch.ar, ...ch.en], solved: false, nextCmd: (mode === 'blur' ? '.خمن_الشخصية' : mode === 'album' ? '.معرفة_الشخصية' : '.عين') + ' next' };
     games.set(from, g);
     await sock.sendMessage(from, { text: `${M.emoji} *جاري البحث عن الصور...* انتظر لحظات ⏳` });
     let imgs = ready ? await ready.imgs : [];
@@ -937,7 +937,7 @@ async function guessStart(ctx) {
     const { sock, from } = ctx;
     if (games.has(from) || ctx.hasActiveGame?.()) return sock.sendMessage(from, { text: '⚠️ توجد لعبة قيد التشغيل! اكتبوا ' + bt('.انهاء_اللعبة') });
     const ch = rnd(GUESS_CHARS);
-    const g = { type: 'guess', sock, from, bank: ctx.bank, hostIds: idsOf(ctx), ch, answers: ch.names, solved: false, q: 0, lastConf: 0, nextCmd: '.احزر next' };
+    const g = { type: 'guess', sock, from, bank: ctx.bank?.forGroup(from), hostIds: idsOf(ctx), ch, answers: ch.names, solved: false, q: 0, lastConf: 0, nextCmd: '.احزر next' };
     games.set(from, g);
     await say(g, guessMark(box('🕵️', 'احْـزِرِ الـشَّـخْـصِـيَّـة', `«🎌 اخترتُ شخصية أنمي مشهورة.. حاولوا تخمينها!\n❓ اسألوا أي سؤال فيه كلمة «هل» وأنا أجاوب *صح ✅* أو *غلط ❌*\n💬 مثال: هل هذه الشخصية من ون بيس؟ • هل شعره أسود؟ • هل هو شرير؟ • هل يستخدم سيف؟\n⏳ الوقت: ${GUESS_TIME / 60000} دقائق\n🎁 الفائز ↞ +10 نقاط»`, 'للتخمين اكتب اسم الشخصية مباشرة في الشات')));
     const anime = GUESS_ANIME[ch.anime]?.ar || '';
