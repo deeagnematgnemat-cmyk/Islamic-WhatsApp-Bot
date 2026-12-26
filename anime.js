@@ -181,7 +181,7 @@ async function cachedUrls(key, fetcher) {
     return urls;
 }
 // يرجع حتى want صورة (Buffers) للشخصية المطلوبة نفسها
-async function getImages(query, want, jikanName) {
+export async function getImages(query, want, jikanName) {
     // الاسم الإنجليزي الكامل للشخصية بدون اسم الأنمي الملحق بعبارة البحث
     const known = CHARACTERS.find((c) => c.q === jikanName);
     const name = known ? [...known.en].sort((a, b) => b.length - a.length)[0] : jikanName;
@@ -326,7 +326,7 @@ function prepareEyes() {
 loadCascade().then(prepareEyes).catch((e) => console.error('[عين] كاشف الوجه:', e?.message || e));
 
 // تمويه الصورة (بكسلة) لتصعيب التعرف عليها
-async function pixelate(buf, blocks) {
+export async function pixelate(buf, blocks) {
     try {
         const sharp = (await import('sharp')).default;
         const base = await sharp(buf, { failOn: 'none' }).rotate().toBuffer();
