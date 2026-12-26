@@ -7,7 +7,7 @@ import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import pino from 'pino';
 
 // رابط موقع التنصيب: يُقرأ تلقائياً في Railway وRender، أو اكتبه هنا بين العلامتين
-const SITE_URL = ''
+export const SITE_URL = ''
     || process.env.SITE_URL
     || process.env.RENDER_EXTERNAL_URL
     || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
