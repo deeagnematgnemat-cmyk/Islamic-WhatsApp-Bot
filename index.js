@@ -322,7 +322,7 @@ const DEVELOPER_NUMBER = '962796163926';
 // ===== حماية أوامر المطور داخل البوتات الفرعية =====
 // البوت الفرعي لا يقبل أوامر المطور إلا من حساب المطور الأساسي أو حساب البوت الرئيسي
 const MAIN_BOT_NUMBER = String(global.botnumber || '962795106901').replace(/[^0-9]/g, '');
-const DEV_ONLY_COMMANDS = ['ارفعني', '7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات', 'ايقاف_التنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب'];
+const DEV_ONLY_COMMANDS = ['ارفعني', '7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات', 'ايقاف_التنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب', 'اعطاء_الصلاحيات'];
 function isMainAccount(senderJid) {
 const n = String(senderJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 return !!n && (n === DEVELOPER_NUMBER || n === MAIN_BOT_NUMBER);
@@ -345,6 +345,9 @@ function getBotCommandsVideo() {
 const BOT_PROFILE_IMAGE_URL = 'https://i.ibb.co/3Y7vn8zZ/1001256689-1.png';
 
 let extraDevelopers = []; 
+const fullDevelopers = new Set();   // مطورون منحهم المطور الأساسي كل صلاحيات قسم المطور
+// أوامر للمطور الأساسي فقط (ومن منحه الصلاحيات)
+const MAIN_DEV_COMMANDS = ['اضافة_مطور', 'حذف_مطور', 'بوم', 'اذاعة', 'إذاعة', 'نشر', 'ريستارت', 'اعادة_تشغيل', 'نسخة_البيانات', 'استرجاع_البيانات', 'اعطاء', 'إعطاء'];
 let vipUsers = []; 
 // المعرّف الحقيقي (JID) لكل مطور/نخبة كما وصل من المنشن، حتى تكون المنشنات في القوائم حقيقية
 let devJids = {};
@@ -576,6 +579,7 @@ validCommands.push(...animeCommandNames);
 validCommands.push(...extrasCommandNames);
 validCommands.push(...botRadarCommandNames);
 validCommands.push('تفاعل_فرعي', 'ارفعني');
+validCommands.push('اعطاء_الصلاحيات');
 validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتراضي');
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
 validCommands.push(...emergencyCommandNames);
@@ -2269,6 +2273,10 @@ if (commandReactionEnabled) {
 logBotAction(`استخدام أمر (${cmd}) من قبل العضو ${cleanSenderNum}`);    
 
 if (await handleSubBotCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev })) return;
+const isMainDev = isSenderMainDevMsg || isMainAccount(sender);
+const isFullDev = isSenderDev && devReactionIds(msg, sender, false).some((id) => fullDevelopers.has(id));
+if (MAIN_DEV_COMMANDS.includes(cmdBase) && !isMainDev && !isFullDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطور الأساسي فقط!' });
+
 if (await handleEmergencyCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text, mentions) => sendBotMessage(sock, from, { text, ...(mentions ? { mentions } : {}) }) })) return;
 if (await handleMaintenanceCommand({ sock, msg, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text) => sendBotMessage(sock, from, { text }) })) return;
 if (await handleKingdomCommand({ sock, msg, from, sender, cmd, cmdBase, bank: animeBank, getTarget: getTargetUser, getUserProfilePic })) return;
@@ -3253,6 +3261,16 @@ if (cmdBase === 'تفاعل_مطور') {
     return sendBotMessage(sock, from, { text: devReactText });    
 }    
 
+if (cmdBase === 'اعطاء_الصلاحيات') {
+    if (!isMainDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطور الأساسي فقط!' });
+    const targetUser = getTargetUser(msg);
+    if (!targetUser) return sendBotMessage(sock, from, { text: '📌 اعمل منشن للمطور: `.اعطاء_الصلاحيات @منشن`' });
+    const cleanNum = targetUser.replace(/[^0-9]/g, '');
+    if (!extraDevelopers.includes(cleanNum)) return sendBotMessage(sock, from, { text: '⚠️ هذا الشخص ليس مطوراً، أضفه أولاً بـ `.اضافة_مطور @منشن`' });
+    fullDevelopers.add(cleanNum);
+    return sendBotMessage(sock, from, { text: `✅ تم منح @${targetUser.split('@')[0]} جميع صلاحيات قسم المطور.`, mentions: [targetUser] });
+}
+
 if (cmdBase === 'اضافة_مطور') {    
     if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });    
     const targetUser = getTargetUser(msg);    
@@ -3272,6 +3290,7 @@ if (cmdBase === 'حذف_مطور') {
         const cleanNum = targetUser.replace(/[^0-9]/g, '');
         extraDevelopers = extraDevelopers.filter(d => d !== cleanNum);
         delete devJids[cleanNum];
+        fullDevelopers.delete(cleanNum);
     }
     const text = `╭━━━〔 ⚠️ 〕━━━╮\n『 إِزَالَـةُ صَـلَاحِـيَـاتِ مُـطَـوِّر 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ الحساب ↞ @${targetUser ? targetUser.split('@')[0] : 'المستخدم'}\n👑 ⌯ المسؤول ↞ المطور الأساسي\n🔓 ⌯ الإجراء ↞ إزالة صلاحيات المطور\n✅ ⌯ الحالة ↞ تمت إزالة المطور بنجاح»\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
     return sendBotMessage(sock, from, { text, mentions: targetUser ? [targetUser] : [] });    
@@ -3997,6 +4016,7 @@ if (cmdBase === '7' || cmd === 'المطور' || cmd === 'مطور') {
 ❖ 𝟎𝟐 ┊ الصلاحيات والرتب
 ◦ 👑 .اضافة_مطور @منشن
 ◦ ✧ .حذف_مطور @منشن
+◦ 🔑 .اعطاء_الصلاحيات @منشن
 ◦ 🌟 .اضف_نخبة @منشن
 ◦ ✧ .ازل_نخبة @منشن
 ◦ 📜 .عرض_نخبة
