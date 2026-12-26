@@ -100,6 +100,7 @@ const GUIDE_TEXT =
 • التعادل: +1 لكل نقابة
 • الخسارة: -1
 • رسوم التحدي الملعوب لا ترجع.
+• الموسم أسبوع: تُصفّر نقاط التقييم لكل النقابات كل سبت الساعة 12:00 ليلاً بتوقيت الأردن.
 
 *↩️ إلغاء التحدي*
 \`.الغاء_التحدي\` للقائد المتحدي قبل أن يقبله الخصم: يُلغى دون خسارة نقاط، وترجع الـ 1000.
@@ -175,6 +176,7 @@ async function run({ sock, msg, from, sender, cmd, cmdBase, bank, getTarget, get
     if (!from.endsWith('@g.us')) return reply('⚠️ هذا الأمر يعمل داخل المجموعات فقط.');
 
     const g = (data[from] ||= { guilds: [], invites: [], nextId: 1 });
+    resetSeason(g);
     const arg = cmd.split(/\s+/)[1];
     const afford = async (cost) => {
         const points = (await bank.get(sender)) || 0;
@@ -327,7 +329,17 @@ function parseDate(text, now = Date.now()) {
     return new Date(result + 3 * 3600000).getUTCDate() === +day ? result : null;
 }
 
+// الموسم أسبوع يبدأ السبت 00:00 بتوقيت الأردن، وعند بدايته تُصفّر نقاط التقييم
+function resetSeason(g, now = Date.now()) {
+    const season = Math.floor((now + 3 * 3600000 - 2 * 86400000) / (7 * 86400000));
+    if (g.season === season) return;
+    if (g.season !== undefined) for (const guild of g.guilds) guild.rating = 0;
+    g.season = season;
+    save();
+}
+
 function rate(g, winner, loser, draw = false) {
+    resetSeason(g);
     for (const [leader, points] of [[winner, draw ? 1 : 3], [loser, draw ? 1 : -1]]) {
         const guild = guildByLeader(g, leader);
         if (guild) guild.rating = (guild.rating || 0) + points;
@@ -542,6 +554,7 @@ export async function handleKingdomAnswer({ sock, msg, from, sender, trimmedBody
 
 async function tick(sock, bank, from, now = Date.now()) {
     const g = data[from];
+    resetSeason(g, now);
         for (const ch of [...(g.challenges || [])]) {
             if (ch.bot !== botOf(sock)) continue;
             const points = bank.forGroup(from);
