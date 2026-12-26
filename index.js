@@ -26,6 +26,7 @@ import { buildTopImage } from './topimage.js';
 import { handleAnimeCommand, handleAnimeAnswer, handleAnimePrivate, animeCommandNames, withdrawAnime, isAnimeBusy } from './anime.js';
 import { jokesExtra, whatIfExtra, quotesExtra, lookAlikes } from './funData.js';
 import { ghazalsExtra } from './ghazalData.js';
+import { moreWords, moreGhazals, moreJokes } from './moreData.js';
 import { extrasCommandNames, checkSpam, findBannedWord, handleExtrasCommand, handleExtrasAnswer, isExtrasBusy, withdrawExtras } from './extras.js';
 
 const PORT = process.env.PORT || 8080;
@@ -53,9 +54,9 @@ const animeDatabase = [
     "إيرين", "ميكاسا", "ليفاي", "آرمين", "أروين", "هانجي", "راينر", "بيرتولدت", "آني", "جان", "كوني", "ساشا",
     "هيستوريا", "يمير", "زيكمارلي", "غابي", "فالكو", "زيك", "غريشا", "كارلا", "فيلكس", "جانغي",
     "غوكو", "فيجيتا", "غوهان", "ترانكس", "بيكولو", "كوريرين", "تينيشهان", "يامتشا", "بولما", "بيروس", "وايس",
-    "فريزا", "سيل", "بوو", "برولي", "هيت", "جيرين", "توppo", "كالي", "كيفلا", "كبتاين",
+    "فريزا", "سيل", "بوو", "برولي", "هيت", "جيرين", "كالي", "كيفلا", "كبتاين",
     "تانجيرو", "نيزوكو", "زينيتسو", "إينوسكي", "غيومي", "سانيمي", "غييو", "شينوبو", "ميتسوري", "أوباناي",
-    "مويتشيرو", "رينغوكو", "تنجين", "أكازا", "دوما", "كوكوشيبو", "موزان", "يوريتشي", "تاماโย",
+    "مويتشيرو", "رينغوكو", "تنجين", "أكازا", "دوما", "كوكوشيبو", "موزان", "يوريتشي", 
     "غون", "كيلوا", "كورابيكا", "ليوريو", "هيسوكا", "إيلومي", "كرولو", "نيتيرو", "ميرويم", "بيتو",
     "يوبي", "بوف", "زينو", "سيلفا", "بيسكيت", "جين", "كايتو", "ماتشي", "فينكس", "نوبوناغا",
     "إيتادوري", "ميغومي", "نوبارا", "غوجو", "سكونا", "مواكي", "باندا", "توجي", "نانامي", "غيتو",
@@ -121,8 +122,10 @@ const quotesList = [
     "القوة ليست في عدم السقوط، بل في القيام مجدداً في كل مرة تسقط فيها."
 ];
 
-jokesList.push(...jokesExtra);
-ghazalsList.push(...ghazalsExtra);
+jokesList.push(...jokesExtra, ...moreJokes);
+ghazalsList.push(...ghazalsExtra, ...moreGhazals);
+// كلمات ألعاب الكتابة والتفكيك والترتيب (منفصلة عن أسماء الشخصيات المستخدمة في الأقسام الأخرى)
+const gameWords = [...new Set([...animeDatabase, ...moreWords.map(([w]) => w)])];
 whatIfList.push(...whatIfExtra);
 quotesList.push(...quotesExtra);
 
@@ -2721,7 +2724,7 @@ async function startNextRound(sock, from, gameType, existingScores = {}) {
         delete activeGames[from];
     }
 
-    const word = animeDatabase[Math.floor(Math.random() * animeDatabase.length)];
+    const word = gameWords[Math.floor(Math.random() * gameWords.length)];
     let actionInstruction = '';
 
     if (gameType === 'typing') {
