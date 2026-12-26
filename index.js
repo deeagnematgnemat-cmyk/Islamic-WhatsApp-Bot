@@ -530,8 +530,15 @@ function saveStoppedGroups() { try { fs.writeFileSync(STOPPED_GROUPS_FILE, JSON.
 
 let commandReactionEnabled = true;
 let commandReactionEmoji = '⚡';
-let devReactionEnabled = true;
-let devReactionEmoji = '👑';
+// تفاعل المطور: لكل مطور تفعيله وإيموجيه الخاص (متوقف حتى يطلبه بنفسه)
+const devReactions = new Map();   // رقم المطور -> الإيموجي
+// معرّفات المرسل (الرقم و LID) حتى يُعرف صاحب الطلب في المجموعات والخاص
+function devReactionIds(msg, sender, isMainDev) {
+    const k = msg.key || {};
+    const jids = [sender, k.participantAlt, k.participantPn, k.senderPn, ...(String(k.remoteJid).endsWith('@g.us') || k.fromMe ? [] : [k.remoteJidAlt])];
+    const ids = jids.filter(Boolean).map(jidDigits).filter(Boolean);
+    return isMainDev ? [...ids, DEVELOPER_NUMBER] : ids;
+}
 
 const validCommands = [
 'كشف', 'الكاشف',
@@ -2079,10 +2086,13 @@ if (isGroup && mutedUsers[from] && mutedUsers[from][sender]) {
     }    
 }    
 
-if (isSenderExtraDev && devReactionEnabled) {    
-    try {    
-        await sock.sendMessage(from, { react: { text: devReactionEmoji, key: msg.key } });    
-    } catch (e) {}    
+if (isSenderDev && !msg.message.reactionMessage && !msg.message.protocolMessage) {    
+    const emoji = devReactionIds(msg, sender, isSenderMainDevMsg).map((id) => devReactions.get(id)).find(Boolean);
+    if (emoji) {
+        try {    
+            await sock.sendMessage(from, { react: { text: emoji, key: msg.key } });    
+        } catch (e) {}    
+    }
 }    
 
 if (privateBlocked) return;
@@ -3220,11 +3230,14 @@ if (cmdBase === 'تفاعل') {
 }    
 if (cmdBase === 'تفاعل_مطور') {
     if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });    
-    const parts = trimmedBody.split(' ');    
     const args = trimmedBody.split(/\s+/).slice(1);
-    const off = args.some((x) => x === 'تعطيل' || x === 'توقيف');
-    devReactionEmoji = args.find((x) => !['تفعيل', 'تعطيل', 'توقيف'].includes(x)) || devReactionEmoji;    
-    devReactionEnabled = !off;    
+    const off = args.some((x) => /^(تعطيل|توقيف|[اإ]يقاف)$/.test(x));
+    const ids = devReactionIds(msg, sender, isSenderMainDevMsg);
+    const emoji = args.find((x) => /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(x)) || ids.map((id) => devReactions.get(id)).find(Boolean) || '👑';
+    for (const id of ids) {
+        if (off) devReactions.delete(id);
+        else devReactions.set(id, emoji);
+    }
     const devReactText = `*『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』*
 
 *❐═━━━═╊⊰🍷⊱╉═━━━═❐*
