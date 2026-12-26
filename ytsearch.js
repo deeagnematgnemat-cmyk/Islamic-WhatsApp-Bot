@@ -108,20 +108,30 @@ async function stepDownload(c, id, quality) {
         row('⚡', 'الحالة', 'يتم التجهيز، لحظات من فضلك')
     ]]));
 
-    const r = await withSlot(() => downloadYt(id, quality));
+    // الفيديو الطويل يصل على أجزاء متتالية، كل جزء يُرسل فور تجهيزه
+    let single = null;
+    const onPart = async (p) => {
+        if (p.count === 1) { single = p; return; }
+        const label = `📦 الجزء ${p.index}/${p.count}`;
+        if (audio) await c.media({ audio: p.buffer, mimetype: p.mime, fileName: p.fileName });
+        else await c.media({ video: p.buffer, mimetype: 'video/mp4', caption: label });
+    };
+
+    const r = await withSlot(() => downloadYt(id, quality, { onPart }));
 
     const done = frame('✅ *تَـمَّ الـتَّـحْـمِـيـلُ:*', [[
         row('📛', 'العنوان', cut(r.info.title, 50)),
         row(audio ? '🎧' : '🎥', 'الصيغة', audio ? (r.mime === 'audio/mpeg' ? 'MP3' : 'M4A') : `${quality}p`),
-        row('📦', 'الحجم', fmtSize(r.buffer.length))
+        row('📦', 'الحجم', fmtSize(r.size))
     ]], `🤖 ${DEV}`);
 
-    if (audio) {
-        await c.media({ audio: r.buffer, mimetype: r.mime, fileName: r.fileName });
+    if (!single) await c.reply(done);
+    else if (audio) {
+        await c.media({ audio: single.buffer, mimetype: single.mime, fileName: single.fileName });
         await c.reply(done);
     } else {
         // دائماً كفيديو جاهز للتشغيل في واتساب (بدون إرساله كملف)
-        await c.media({ video: r.buffer, mimetype: 'video/mp4', caption: done });
+        await c.media({ video: single.buffer, mimetype: 'video/mp4', caption: done });
     }
 }
 
