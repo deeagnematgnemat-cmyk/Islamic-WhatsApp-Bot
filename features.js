@@ -1,6 +1,7 @@
 // ============ features.js : الملصقات + التنزيل + الذكاء الاصطناعي ============
 import fs from 'fs';
 import { gifMedia } from './gifform.js';
+import { styledFor, styledAlert } from './forms.js';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
@@ -2219,6 +2220,16 @@ const HANDLERS = {
 
 for (const [k, fn] of Object.entries(buildMoreDownloadHandlers({ quotedText, getTarget, download }))) HANDLERS[k] = dlSafe(fn);
 
+const AI_FORMS = {
+    'اسأل': ['🤖', 'الذكاء الاصطناعي'],
+    'ترجمة': ['🌐', 'الترجمة'],
+    'تلخيص': ['📝', 'التلخيص'],
+    'حكم': ['⚖️', 'الحكم'],
+    'فرغ': ['🎙️', 'تفريغ الصوت'],
+};
+// أقسام الملصقات والصور والتنزيل: تُزخرف رسائل التنبيه والخطأ والاستخدام فقط
+const ALERT_CMDS = new Set(['ملصق', 'دائري', 'سرقة', 'لصورة', 'ايموجي', 'كتابة', 'باك', 'حزمة', 'حزمة_متحركة', 'ملصقات', 'ملصق_صوتي', 'بحث_صوتي', 'صور', 'صورة', 'خلفية', 'بنتريست', 'بروفايل', 'انمي', 'تحسين', 'تحسين_4k', 'تغبيش', 'ابيض_اسود', 'ضغط', 'صيغة', 'قراءة', 'ترجمة_صورة', 'صورتي', 'صورته', 'تحميل', 'بحث_يوت', 'ميم_ملصق', 'حذف_خلفية', 'فلتر', 'تيك', 'انستا', 'فيس', 'تويتر', 'سناب', 'ساوند', 'بنتريست_تنزيل', 'ميديافاير', 'حمل', 'اغنية', 'سورة', 'قارئ', 'محاضرة', 'اذان', 'غلاف', 'معلومات_فيديو', 'ايدت', 'كلمات', 'لصوت']);
+
 export async function handleFeatureCommand(ctx) {
     const name = CANON[ctx.cmdBase];
     if (!name) return false;
@@ -2229,7 +2240,7 @@ export async function handleFeatureCommand(ctx) {
     const { sock, msg, from } = ctx;
     const c = {
         ...ctx, args,
-        reply: (text, mentions) => sock.sendMessage(from, { text, ...(mentions ? { mentions } : {}) }, { quoted: msg }),
+        reply: (text, mentions) => sock.sendMessage(from, { text: ALERT_CMDS.has(name) ? styledAlert(text) : styledFor(AI_FORMS, name, text), ...(mentions ? { mentions } : {}) }, { quoted: msg }),
         media: (content) => sock.sendMessage(from, content, { quoted: msg })
     };
 
