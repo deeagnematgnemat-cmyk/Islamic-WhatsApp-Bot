@@ -353,7 +353,10 @@ const MARRIAGES_FILE = './marriages.json';
 let marriages = {};
 try { marriages = JSON.parse(fs.readFileSync(MARRIAGES_FILE, 'utf8')) || {}; } catch (e) { marriages = {}; }
 function saveMarriages() { try { fs.writeFileSync(MARRIAGES_FILE, JSON.stringify(marriages)); } catch (e) {} }
-const coupleKey = (a, b) => [a, b].map((j) => String(j).split('@')[0].split(':')[0]).sort().join('+');
+const marriageId = (j) => String(j).split('@')[0].split(':')[0];
+const coupleKey = (a, b) => [a, b].map(marriageId).sort().join('+');
+// زواج العضو في المجموعة (إن وُجد): [المفتاح, [العريس, العروس, وقت الزواج]]
+const marriageOf = (groupId, jid) => Object.entries(marriages[groupId] || {}).find(([, c]) => [c[0], c[1]].some((j) => marriageId(j) === marriageId(jid)));
 
 // ===== صورة/فيديو إعلان الزواج (لكل مجموعة) =====
 const MARRIAGE_MEDIA_FILE = './marriage_media.json';
@@ -540,7 +543,7 @@ const validCommands = [
 'حسابي', 'بنك', 'تحويل', 'توب_نقاط', 'الاغنياء', 'الأغنياء', 'مكافأة', 'هدية',
 'تفكيك', 'كتابه', 'كتابة', 'حزورة', 'لغز', 'خيروك', 'لوخيروك', 'حكمة',
 'اكمل', 'رتب', 'عكس', 'انسحب',
-'زواج', 'طلاق', 'صورة_الزواج', 'غزل', 'ثنائي', 'ملك_المجموعة', 'ملكة_المجموعة', 'محبوب_المجموعة', 'مضحك_المجموعة', 'مشاغب_المجموعة', 'غامض_المجموعة', 'مميز_المجموعة', 'كيوت_المجموعة',
+'زواج', 'طلاق', 'زوجي', 'صورة_الزواج', 'غزل', 'ثنائي', 'ملك_المجموعة', 'ملكة_المجموعة', 'محبوب_المجموعة', 'مضحك_المجموعة', 'مشاغب_المجموعة', 'غامض_المجموعة', 'مميز_المجموعة', 'كيوت_المجموعة',
 'رسائلي', 'توب_التفاعل',
 'المطور', 'مطور', 'الادارة', 'الاداره',
 'اضافة_مطور', 'حذف_مطور', 'قائمة_المطورين', 'سجل_البوت', 'اختبار',
@@ -2257,7 +2260,7 @@ const GROUP_ONLY = new Set([...GE_CMDS, ...GF_CMDS, ...botRadarCommandNames, 'ا
     'تفعيل_كشف_المحذوف', 'توقيف_كشف_المحذوف', 'قائمة_المحذوف', 'تفعيل_كشف_المعدل', 'توقيف_كشف_المعدل', 'قائمة_المعدل',
     'حظر_رابط', 'سماح_رابط', 'حظر_شتم', 'سماح_شتم', 'حظر_سب', 'سماح_سب', 'حظر_جهات', 'سماح_جهات', 'حظر_جهات_الاتصال', 'سماح_جهات_الاتصال', 'حظر_توجيه', 'سماح_توجيه', 'حظر_سبام', 'سماح_سبام', 'حظر_ملصقات', 'سماح_ملصقات', 'حظر', 'حظر_كلمة', 'ازل_حظر', 'قائمة_الكلمات_المحظورة',
     'تعطيل_البوتات', 'خاص', 'عام', 'وضع_خاص', 'وضع_عام', 'ايقاف_البوت', 'إيقاف_البوت', 'تفعيل_البوت',
-    'زواج', 'طلاق', 'صورة_الزواج', 'غزل', 'ثنائي', 'ملك_المجموعة', 'ملكة_المجموعة', 'محبوب_المجموعة', 'مضحك_المجموعة', 'مشاغب_المجموعة', 'غامض_المجموعة', 'مميز_المجموعة', 'كيوت_المجموعة', 'رسائلي', 'توب_التفاعل', 'توب_نقاط', 'الاغنياء', 'الأغنياء', 'تقرير_اسبوعي', 'اعترف', 'لخص_النقاش',
+    'زواج', 'طلاق', 'زوجي', 'صورة_الزواج', 'غزل', 'ثنائي', 'ملك_المجموعة', 'ملكة_المجموعة', 'محبوب_المجموعة', 'مضحك_المجموعة', 'مشاغب_المجموعة', 'غامض_المجموعة', 'مميز_المجموعة', 'كيوت_المجموعة', 'رسائلي', 'توب_التفاعل', 'توب_نقاط', 'الاغنياء', 'الأغنياء', 'تقرير_اسبوعي', 'اعترف', 'لخص_النقاش',
     'اضافة_لقب', 'ازالة_لقب', 'حجز_لقب', 'الغاء_حجز_لقب', 'قائمة_الالقاب', 'قائمة_الالقاب_المحجوزة', 'تغيير_لقب',
     'مافيا', 'برا_السالفة', 'برا_السالفه', 'برا', 'سالفة', 'انضم', 'ابدا', 'لاعبين', 'صوت', 'مسابقة', 'مسابقه', 'قنبلة', 'قنبله', 'مرر', 'اكس_او', 'xo', 'خمن_ايموجي', 'خمن_الايموجي', 'خمن_الشخصية', 'خمن_الشخصيه', 'احزر', 'انهاء_اللعبة', 'انهاء_لعبة', 'انهاء_اللعبه', 'حجر', 'ورقة', 'ورقه', 'مقص', 'صدق_او_كذب', 'حروف', 'حساب_سريع']);
 // القرعة بين أعضاء المجموعة (بدون خيارات مكتوبة)، ولعبة «.عين» (بدون اسم)
@@ -2796,15 +2799,22 @@ if (cmd.replace(/@\d+/g, '').trim() === 'زواج') {
         let bride = getTargetUser(msg);
 
         if (!bride) {
-            groom = mems[Math.floor(Math.random() * mems.length)];
-            bride = mems[Math.floor(Math.random() * mems.length)];
+            // الاختيار العشوائي من غير المتزوجين فقط
+            const singles = mems.filter((j) => !marriageOf(from, j));
+            if (singles.length < 2) return sendBotMessage(sock, from, { text: '❌ لا يوجد عضوان غير متزوجين لإتمام الزواج.' });
+            groom = singles[Math.floor(Math.random() * singles.length)];
+            bride = singles[Math.floor(Math.random() * singles.length)];
             while (groom === bride) {
-                bride = mems[Math.floor(Math.random() * mems.length)];
+                bride = singles[Math.floor(Math.random() * singles.length)];
             }
+        } else if (marriageOf(from, groom)) {
+            return sendBotMessage(sock, from, { text: '❌ أنت متزوج بالفعل، يجب الطلاق أولاً.' });
+        } else if (marriageOf(from, bride)) {
+            return sendBotMessage(sock, from, { text: '❌ هذا العضو متزوج بالفعل.' });
         }
 
         if (!marriages[from]) marriages[from] = {};
-        marriages[from][coupleKey(groom, bride)] = [groom, bride];
+        marriages[from][coupleKey(groom, bride)] = [groom, bride, Date.now()];
         saveMarriages();
 
         const marriageText = `✧━━━━━━━━━━━━━━━━━━✧
@@ -2843,13 +2853,12 @@ if (cmd.replace(/@\d+/g, '').trim() === 'زواج') {
 }    
 
 if (cmd.replace(/@\d+/g, '').trim() === 'طلاق') {
-    const couples = marriages[from] || {};
     const partner = getTargetUser(msg);
-    // مع منشن أو رد: بينك وبين العضو. بدونهما: زوجان مسجّلان عشوائياً
-    const keys = Object.keys(couples);
-    const key = partner ? coupleKey(sender, partner) : keys[Math.floor(Math.random() * keys.length)];
-    if (!key || !couples[key]) return sendBotMessage(sock, from, { text: partner ? '❌ لا يوجد زواج بينكما حتى يتم الطلاق.' : '❌ لا يوجد أي زواج مسجّل في هذه المجموعة.' });
-    const [groom, bride] = couples[key];
+    const mine = marriageOf(from, sender);
+    if (!mine) return sendBotMessage(sock, from, { text: '❌ أنت غير متزوج حتى يتم الطلاق.' });
+    const couples = marriages[from];
+    const [key, [groom, bride]] = mine;
+    if (partner && coupleKey(sender, partner) !== key) return sendBotMessage(sock, from, { text: '❌ لا يوجد زواج بينكما حتى يتم الطلاق.' });
     delete couples[key];
     saveMarriages();
     const divorceText = `✧━━━━━━━━━━━━━━━━━━✧
@@ -2872,6 +2881,15 @@ if (cmd.replace(/@\d+/g, '').trim() === 'طلاق') {
 ✧━━━━━━━━━━━━━━━━━━✧
 『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
     return sendBotMessage(sock, from, { text: divorceText, mentions: [groom, bride] });
+}
+
+if (cmd === 'زوجي') {
+    const mine = marriageOf(from, sender);
+    if (!mine) return sendBotMessage(sock, from, { text: '💔 أنت غير متزوج حالياً.' });
+    const [groom, bride, since] = mine[1];
+    const spouse = marriageId(groom) === marriageId(sender) ? bride : groom;
+    const sinceText = since ? `\n📅 ⌯ منذ ↞ ${new Date(since).toLocaleDateString('ar-EG', { timeZone: 'Asia/Amman', year: 'numeric', month: 'long', day: 'numeric' })}` : '';
+    return sendBotMessage(sock, from, { text: `╭━━━〔 💑 〕━━━╮\n『 عَـقْـدُ زَوَاجِـك 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ العضو ↞ @${sender.split('@')[0]}\n💍 ⌯ الشريك ↞ @${spouse.split('@')[0]}${sinceText}»\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐`, mentions: [sender, spouse] });
 }
 
 if (cmd === 'خيروك' || cmd === 'لوخيروك') {    
@@ -3894,6 +3912,7 @@ if (cmdBase === '6') {
 ❖ 𝟎𝟏 ┊ تفاعلات المجموعة
 ◦ 💍 .زواج
 ◦ 💔 .طلاق
+◦ 💑 .زوجي
 ◦ 🖼️ .صورة_الزواج
 ◦ 🌹 .غزل @منشن
 ◦ 💞 .ثنائي
