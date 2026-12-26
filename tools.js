@@ -584,7 +584,38 @@ async function cmdPoll(c) {
     if (values.length > 12) return c.reply('❌ الحد الأقصى 12 خياراً.');
     await c.sock.sendMessage(c.from, { poll: { name: name.slice(0, 250), values: values.map((v) => v.slice(0, 100)), selectableCount: 1 } });
 }
-const reminders = new Map();   // المرسل -> عدد التذكيرات النشطة
+// التذكيرات تُحفظ في ملف حتى لا تضيع عند إعادة التشغيل
+const REMINDERS_FILE = './reminders.json';
+let reminders = [];
+try { const d = JSON.parse(fs.readFileSync(REMINDERS_FILE, 'utf8')); if (Array.isArray(d)) reminders = d; } catch (e) {}
+function saveReminders() { try { fs.writeFileSync(REMINDERS_FILE, JSON.stringify(reminders)); } catch (e) { console.error('تعذر حفظ التذكيرات:', e?.message || e); } }
+const botIdOf = (sock) => String(sock.user?.id || '').split('@')[0].split(':')[0];
+
+async function sendReminder(sock, r) {
+    const content = { text: styled('⏰', 'حان التذكير', `⏰ *تذكير* @${r.sender.split('@')[0]}\n\n📝 ${r.note}`), mentions: [r.sender] };
+    try { await sock.sendMessage(r.from, content, r.key ? { quoted: { key: r.key, message: { conversation: r.body } } } : {}); }
+    catch (e) { await sock.sendMessage(r.from, content); }
+}
+
+// تُستدعى مرة لكل اتصال (البوت الرئيسي وكل بوت منصّب)، وكل بوت يرسل تذكيراته فقط
+export function setupReminders(sock) {
+    const timer = setInterval(async () => {
+        const myId = botIdOf(sock);
+        const due = reminders.filter((r) => r.bot === myId && r.at <= Date.now());
+        if (!myId || !due.length) return;
+        reminders = reminders.filter((r) => !due.includes(r));
+        saveReminders();
+        for (const r of due) {
+            try { await sendReminder(sock, r); }
+            catch (e) {
+                // تعذر الإرسال: نعيد المحاولة بعد 30 ثانية، ثلاث مرات كحد أقصى
+                r.tries = (r.tries || 0) + 1;
+                if (r.tries <= 3) { r.at = Date.now() + 30000; reminders.push(r); saveReminders(); }
+            }
+        }
+    }, 1000);
+    sock.ev.on('connection.update', ({ connection }) => { if (connection === 'close') clearInterval(timer); });
+}
 const UNITS = [[/^(ث|ثانيه|ثانية|ثواني|ثوان|s|sec)$/, 1000], [/^(د|دقيقه|دقيقة|دقائق|دقايق|m|min)$/, 60000], [/^(س|ساعه|ساعة|ساعات|h|hr)$/, 3600000]];
 async function cmdRemind(c) {
     const usage = '⏰ *تذكير*\n\nمثال: `.تذكير 30د اشتري خبز` • `.تذكير 2س موعد الاجتماع` • `.تذكير 45ث الشاي`\nالوحدات: ث (ثواني) • د (دقائق) • س (ساعات) — بحد أقصى 24 ساعة.';
@@ -599,15 +630,11 @@ async function cmdRemind(c) {
     const ms = parseFloat(num) * mult;
     if (!Number.isFinite(ms) || ms < 1000) return c.reply(usage);
     if (ms > 24 * 3600000) return c.reply('❌ الحد الأقصى للتذكير 24 ساعة.');
-    if ((reminders.get(c.sender) || 0) >= 5) return c.reply('❌ لديك 5 تذكيرات نشطة، انتظر حتى ينتهي أحدها.');
-    reminders.set(c.sender, (reminders.get(c.sender) || 0) + 1);
+    if (reminders.filter((r) => r.sender === c.sender).length >= 5) return c.reply('❌ لديك 5 تذكيرات نشطة، انتظر حتى ينتهي أحدها.');
     const note = text.trim() || 'حان الوقت!';
-    setTimeout(async () => {
-        reminders.set(c.sender, Math.max(0, (reminders.get(c.sender) || 1) - 1));
-        try { await c.sock.sendMessage(c.from, { text: styled('⏰', 'حان التذكير', `⏰ *تذكير* @${c.sender.split('@')[0]}\n\n📝 ${note}`), mentions: [c.sender] }, { quoted: c.msg }); }
-        catch (e) { try { await c.sock.sendMessage(c.from, { text: styled('⏰', 'حان التذكير', `⏰ *تذكير* @${c.sender.split('@')[0]}\n\n📝 ${note}`), mentions: [c.sender] }); } catch (e2) {} }
-    }, ms);
-    await c.reply(`✅ تم ضبط التذكير بعد *${fmtRemain(ms)}*\n📝 ${note}\n\nℹ️ التذكيرات تُلغى إذا أُعيد تشغيل البوت.`);
+    reminders.push({ bot: botIdOf(c.sock), from: c.from, sender: c.sender, note, at: Date.now() + ms, key: c.msg.key, body: c.trimmedBody });
+    saveReminders();
+    await c.reply(`✅ تم ضبط التذكير بعد *${fmtRemain(ms)}*\n📝 ${note}`);
 }
 
 // ---------------------------------------------------------------- إضافات: قبلة • ملاحظة/ملاحظاتي • ذهب
