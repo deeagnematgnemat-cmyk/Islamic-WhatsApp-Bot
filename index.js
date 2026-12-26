@@ -1555,7 +1555,7 @@ if (cfg.del && ['image', 'video', 'audio', 'sticker', 'document'].includes(kind)
 const media = m[kind + 'Message'];
 if (numOf(media?.fileLength) <= DETECT_MEDIA_MAX) {
 downloadMediaMessage({ key: mm.key, message: m }, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage })
-.then((buf) => { entry.buffer = buf; bufferedEntries.push(entry); while (bufferedEntries.length > 60) bufferedEntries.shift().buffer = null; })
+.then((buf) => { entry.buffer = buf; bufferedEntries.push(entry); while (bufferedEntries.length > 60 || bufferedEntries.reduce((n, x) => n + (x.buffer?.length || 0), 0) > 80 * 1024 * 1024) bufferedEntries.shift().buffer = null; })
 .catch(() => {});
 }
 }
@@ -1771,6 +1771,17 @@ browser: ['Ubuntu', 'Chrome', '110.0.5481.100'],
 syncFullHistory: false,
 shouldSyncHistoryMessage: () => false,
 markOnlineOnConnect: true
+});
+
+// إصلاح خطأ معروف في مكتبة Baileys: واتساب يرسل الحالات بوسم status والمكتبة لا ترد باستلامها،
+// فيقطع واتساب الاتصال بالرمز 500 (Stream Errored (ack)) ويؤخر وصول الرسائل الجديدة
+sock.ws.on('CB:status', (node) => {
+const { id, from, participant, recipient, type } = node.attrs;
+const attrs = { id, to: from, class: 'status' };
+if (participant) attrs.participant = participant;
+if (recipient) attrs.recipient = recipient;
+if (type) attrs.type = type;
+sock.sendNode({ tag: 'ack', attrs }).catch(() => {});
 });
 
 enableChannelForward(sock);
@@ -1990,6 +2001,9 @@ if (isGroup) {
 }    
 
 if (isGroup && !isFromMe && !isDeveloper(sender, sock) && await enforceProtection(msg, from, sender)) return;
+
+// بعد انقطاع الاتصال تصل الرسائل المتراكمة دفعة واحدة: لا ننفذ الأوامر الأقدم من 5 دقائق
+if (m.type === 'append' && Date.now() - numOf(msg.messageTimestamp) * 1000 > 5 * 60 * 1000) return;
     
 const isSenderMainDevMsg = await isMainDeveloperMsg(sock, msg, sender);
 let isSenderDev = isDeveloper(sender, sock) || isSenderMainDevMsg;    
