@@ -1,6 +1,7 @@
 import { handleMaintenanceCommand, maintenanceCommandNames } from './maintenance.js';
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 import { styled, styledFor } from './forms.js';
+import { startFormsEdit, handleFormsInput } from './formsEditor.js';
 import * as BaileysNs from '@whiskeysockets/baileys';
 import { gifMedia } from './gifform.js';
 import pino from 'pino';
@@ -325,7 +326,7 @@ const DEVELOPER_NUMBER = '962796163926';
 // ===== حماية أوامر المطور داخل البوتات الفرعية =====
 // البوت الفرعي لا يقبل أوامر المطور إلا من حساب المطور الأساسي أو حساب البوت الرئيسي
 const MAIN_BOT_NUMBER = String(global.botnumber || '962795106901').replace(/[^0-9]/g, '');
-const DEV_ONLY_COMMANDS = ['ارفعني', '7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات', 'ايقاف_التنصيب', 'منع_تنصيب', 'سماح_تنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب', 'اعطاء_الصلاحيات'];
+const DEV_ONLY_COMMANDS = ['ارفعني', '7', 'المطور', 'مطور', 'ايقاف_البوت', 'إيقاف_البوت', 'إيقاف البوت', 'تفعيل_البوت', 'تفعيل البوت', 'بوم', 'اضافة_مطور', 'حذف_مطور', 'اضف_نخبة', 'ازل_نخبة', 'عرض_نخبة', 'قائمة_المطورين', 'سجل_البوت', 'اختبار', 'اذاعة', 'إذاعة', 'اساسي', 'ريستارت', 'تعطيل_البوتات', 'تعطيل بوتات', 'عدد_المنصبين', 'حظر_البوتات', 'سماح_البوتات', 'نشر', 'احصائيات', 'ايقاف_التنصيب', 'منع_تنصيب', 'سماح_تنصيب', 'إيقاف_التنصيب', 'تفعيل_التنصيب', 'اعطاء_الصلاحيات', 'تعديل_الاستمارات'];
 function isMainAccount(senderJid) {
 const n = String(senderJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 return !!n && (n === DEVELOPER_NUMBER || n === MAIN_BOT_NUMBER);
@@ -584,6 +585,7 @@ validCommands.push(...extrasCommandNames);
 validCommands.push(...botRadarCommandNames);
 validCommands.push('تفاعل_فرعي', 'ارفعني');
 validCommands.push('اعطاء_الصلاحيات');
+validCommands.push('تعديل_الاستمارات');
 validCommands.push('صورة_الترحيب', 'صورة_للترحيب_افتراضي');
 validCommands.push('حظر_البوتات', 'سماح_البوتات', 'نشر');
 validCommands.push(...emergencyCommandNames);
@@ -2011,6 +2013,9 @@ if (isGroup) {
     userMsgsDirty = true;    
 }    
 
+// استمارات .تعديل_الاستمارات تُلتقط قبل أي معالجة أخرى للحفاظ على ترتيبها
+if (handleFormsInput({ sock, msg, from, sender, type: m.type })) return;
+
 if (isGroup && !isFromMe && !isDeveloper(sender, sock) && await enforceProtection(msg, from, sender)) return;
 
 // بعد انقطاع الاتصال تصل الرسائل المتراكمة دفعة واحدة: لا ننفذ الأوامر الأقدم من 5 دقائق
@@ -2256,6 +2261,10 @@ if (MAIN_DEV_COMMANDS.includes(cmdBase) && !isMainDev && !isFullDev) return send
 
 if (await handleEmergencyCommand({ sock, msg, from, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text, mentions) => sendBotMessage(sock, from, { text, ...(mentions ? { mentions } : {}) }) })) return;
 if (await handleMaintenanceCommand({ sock, msg, sender, cmd, cmdBase, isDev: isSenderDev, reply: (text) => sendBotMessage(sock, from, { text }) })) return;
+if (cmdBase === 'تعديل_الاستمارات') {
+    if (!isSenderDev) return sendBotMessage(sock, from, { text: '❌ مخصص للمطورين فقط!' });
+    return startFormsEdit({ sock, from, sender });
+}
 if (await handleKingdomCommand({ sock, msg, from, sender, cmd, cmdBase, bank: animeBank, getTarget: getTargetUser, getUserProfilePic })) return;
 
 if (!isGroup && await handleAnimePrivate({ sock, msg, from, sender, isGroup, cmd, cmdBase, bank: animeBank })) return;
@@ -4023,6 +4032,7 @@ if (cmdBase === '7' || cmd === 'المطور' || cmd === 'مطور') {
 ◦ 📢 .إذاعة <النص>
 ◦ 📣 .نشر
 ◦ 🎬 .اساسي
+◦ 📝 .تعديل_الاستمارات
 ◦ 📲 .عدد_المنصبين <رقم>
 
 ❖ 𝟎𝟓 ┊ إحصائيات النظام
