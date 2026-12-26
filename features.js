@@ -1,4 +1,5 @@
 // ============ features.js : الملصقات + التنزيل + الذكاء الاصطناعي ============
+import { heavy } from './lib/limit.js';
 import fs from 'fs';
 import { gifMedia } from './gifform.js';
 import { styledFor, styledAlert } from './forms.js';
@@ -201,12 +202,12 @@ export const AI_SECTION = `🤖 𝑨𝑰  ┊  ⋆｡˚ ❀ قِـسْـمُ ا�
 𝑨𝑰`;
 
 // ---------------------------------------------------------------- أدوات عامة
-const run = (file, args, timeout = 60000) => new Promise((resolve, reject) => {
+const run = (file, args, timeout = 60000) => heavy(() => new Promise((resolve, reject) => {
     execFile(file, args, { timeout, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (err) { err.stderr = String(stderr || ''); return reject(err); }
         resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
-});
+}));
 const rm = (...files) => { for (const f of files) { try { fs.rmSync(f, { force: true }); } catch (e) {} } };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const URL_RE = /https?:\/\/[^\s<>"'،]+/i;
@@ -2081,7 +2082,7 @@ async function cmdRemoveBg(c) {
     catch (e) { return c.reply('❌ مكتبة إزالة الخلفية غير مثبّتة على السيرفر. تأكد من تثبيت الحزم (npm install) ثم أعد التشغيل.'); }
     await c.reply('✂️ جاري إزالة الخلفية، قد تستغرق لحظات...');
     const png = await sharp(buf, { failOn: 'none' }).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
-    const blob = await removeBackground(new Blob([png], { type: 'image/png' }), { output: { format: 'image/png' } });
+    const blob = await heavy(() => removeBackground(new Blob([png], { type: 'image/png' }), { output: { format: 'image/png' } }));
     const out = Buffer.from(await blob.arrayBuffer());
     await c.media({ sticker: await makeSticker(out, StickerTypes.FULL) });
     await c.media({ document: out, mimetype: 'image/png', fileName: 'no-background.png', caption: '✂️ تمت إزالة الخلفية (نسخة PNG شفافة).' });
