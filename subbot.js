@@ -295,12 +295,12 @@ const SECTION16_TEXT =
 ◦ 🔄 .اعادة_تشغيل
 ◦ 🗑️ .حذف_بوتي
 
-❖ 𝟎𝟐 ┊ الوضع والمشرفين
+❖ 𝟎𝟐 ┊ الوضع والنخبة
 ◦ 🔒 .وضع_خاص
 ◦ 🌐 .وضع_عام
-◦ 👥 .مشرف_بوتي <رقم>
-◦ ➖ .مشرف_بوتي حذف <رقم>
-◦ 📋 .مشرف_بوتي
+◦ 👥 .نخبة_بوتي @منشن
+◦ ➖ .نخبة_بوتي حذف @منشن
+◦ 📋 .نخبة_بوتي
 
 ❖ 𝟎𝟑 ┊ تخصيص البوت
 ◦ ✏️ .اسم_البوت <الاسم>
@@ -310,13 +310,13 @@ const SECTION16_TEXT =
 ملاحظات:
 • أوامر هذا القسم تعمل من داخل بوتك المنصّب فقط.
 • قسم الفرعي وكل أوامره لصاحب البوت والمطور فقط.
-• في الوضع الخاص يتجاهل البوت أي شخص غير صاحبه ومشرفيه.
-• دور المشرف الوحيد: أن يستجيب له البوت في الوضع الخاص.
+• في الوضع الخاص يتجاهل البوت أي شخص غير صاحبه ونخبته.
+• دور النخبة الوحيد: أن يستجيب له البوت في الوضع الخاص.
 
 ┈┈┈┈┈┈┈┈┈
 𝑺𝑼𝑩 𝑩𝑶𝑻`;
 
-const SUB_ONLY = ['حالة_بوتي', 'حذف_بوتي', 'مشرف_بوتي', 'اسم_البوت', 'صورة_البوت', 'تفاعل_فرعي'];
+const SUB_ONLY = ['حالة_بوتي', 'حذف_بوتي', 'نخبة_بوتي', 'اسم_البوت', 'صورة_البوت', 'تفاعل_فرعي'];
 const SUB_OVERRIDE = ['وضع_خاص', 'وضع_عام', 'اعادة_تشغيل'];   // موجودة أصلاً للبوت الرئيسي: نعترضها داخل البوت المنصّب فقط
 
 const SUB_FORMS = {
@@ -361,7 +361,7 @@ async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
     if (cmdBase === 'حالة_بوتي') {
         if (!isOwner) { await reply('❌ هذا الأمر لصاحب البوت والمطور فقط.'); return true; }
         const up = entry?.connectedAt ? fmtDuration(Date.now() - entry.connectedAt) : 'غير معروف';
-        await reply(`📊 *حالة بوتك:*\n\n> 📱 الرقم: ${owner}\n> 🟢 الحالة: يعمل\n> ⏱️ مدة التشغيل: ${up}\n> ${st.mode === 'private' ? '🔒 الوضع: خاص' : '🌐 الوضع: عام'}\n> 👥 عدد المشرفين: ${st.mods.length}`);
+        await reply(`📊 *حالة بوتك:*\n\n> 📱 الرقم: ${owner}\n> 🟢 الحالة: يعمل\n> ⏱️ مدة التشغيل: ${up}\n> ${st.mode === 'private' ? '🔒 الوضع: خاص' : '🌐 الوضع: عام'}\n> 👥 عدد النخبة: ${st.mods.length}`);
         return true;
     }
 
@@ -384,7 +384,7 @@ async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
 
     if (cmdBase === 'وضع_خاص') {
         st.mode = 'private'; saveSettings();
-        await reply('🔒 تم تفعيل *الوضع الخاص*.\nبوتك الآن يستجيب لك ولمشرفيك فقط' + (st.mods.length ? ` (${st.mods.length} مشرف).` : '.\nلإضافة مشرف: `.مشرف_بوتي <رقم>`'));
+        await reply('🔒 تم تفعيل *الوضع الخاص*.\nبوتك الآن يستجيب لك ولنخبتك فقط' + (st.mods.length ? ` (${st.mods.length} نخبة).` : '.\nلإضافة نخبة: `.نخبة_بوتي @منشن`'));
         return true;
     }
 
@@ -453,37 +453,35 @@ async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
         return true;
     }
 
-    // ----- مشرف_بوتي
+    // ----- نخبة_بوتي
     const args = cmd.split(' ').slice(1).join(' ').trim();
     const ctx = msg.message?.extendedTextMessage?.contextInfo || {};
     const isRemove = /^(حذف|ازالة|إزالة|ازاله)(\s|$)/.test(args.replace(/[أإآا]/g, 'ا')) || /^(حذف|ازالة|ازاله)(\s|$)/.test(args);
-    const digits = args.replace(/^(حذف|ازالة|إزالة|ازاله)/, '').replace(/[^0-9]/g, '');
     let target = '';
-    if (/^\d{8,15}$/.test(digits)) target = digits;
-    else if (ctx.mentionedJid?.length) target = await numberOfJid(sock, msg, ctx.mentionedJid[0]);
+    if (ctx.mentionedJid?.length) target = await numberOfJid(sock, msg, ctx.mentionedJid[0]);
     else if (ctx.participant) target = await numberOfJid(sock, msg, ctx.participant);
 
     if (!target) {
-        if (args && !/^(حذف|ازالة|إزالة|ازاله)$/.test(args)) { await reply('⚠️ اكتب الرقم مع رمز الدولة، أو رد على رسالة الشخص، أو اعمل له منشن.\nمثال: `.مشرف_بوتي 962791234567`'); return true; }
-        if (isRemove) { await reply('⚠️ حدد من تريد إزالته: `.مشرف_بوتي حذف 962791234567` أو بالرد/المنشن.'); return true; }
-        const list = st.mods.length ? st.mods.map((n, i) => `> ${i + 1}. ${n}`).join('\n') : '> لا يوجد مشرفون حالياً';
-        await reply(`👥 *مشرفو بوتك (${st.mods.length}):*\n\n${list}\n\nللإضافة: \`.مشرف_بوتي <رقم>\`\nللحذف: \`.مشرف_بوتي حذف <رقم>\``);
+        if (args && !/^(حذف|ازالة|إزالة|ازاله)$/.test(args)) { await reply('⚠️ رد على رسالة الشخص أو اعمل له منشن.\nمثال: `.نخبة_بوتي @منشن`'); return true; }
+        if (isRemove) { await reply('⚠️ حدد من تريد إزالته: `.نخبة_بوتي حذف @منشن` أو بالرد على رسالته.'); return true; }
+        const list = st.mods.length ? st.mods.map((n, i) => `> ${i + 1}. ${n}`).join('\n') : '> لا يوجد أحد في النخبة حالياً';
+        await reply(`👥 *نخبة بوتك (${st.mods.length}):*\n\n${list}\n\nللإضافة: \`.نخبة_بوتي @منشن\`\nللحذف: \`.نخبة_بوتي حذف @منشن\``);
         return true;
     }
 
-    if (target === owner) { await reply('⚠️ هذا رقمك أنت، أنت صاحب البوت أصلاً.'); return true; }
+    if (target === owner) { await reply('⚠️ هذا أنت، أنت صاحب البوت أصلاً.'); return true; }
 
     if (isRemove) {
-        if (!st.mods.includes(target)) { await reply('⚠️ هذا الرقم ليس ضمن مشرفيك.'); return true; }
+        if (!st.mods.includes(target)) { await reply('⚠️ هذا الشخص ليس ضمن نخبتك.'); return true; }
         st.mods = st.mods.filter(n => n !== target); saveSettings();
-        await reply(`➖ تمت إزالة ${target} من مشرفي بوتك.`);
+        await reply(`➖ تمت إزالة ${target} من نخبة بوتك.`);
         return true;
     }
 
-    if (st.mods.includes(target)) { await reply('⚠️ هذا الرقم مضاف مسبقاً كمشرف.'); return true; }
-    if (st.mods.length >= 20) { await reply('❌ الحد الأقصى للمشرفين 20.'); return true; }
+    if (st.mods.includes(target)) { await reply('⚠️ هذا الشخص مضاف مسبقاً في النخبة.'); return true; }
+    if (st.mods.length >= 20) { await reply('❌ الحد الأقصى للنخبة 20.'); return true; }
     st.mods.push(target); saveSettings();
-    await reply(`✅ تمت إضافة ${target} كمشرف على بوتك.\nيستطيع استخدام البوت حتى في الوضع الخاص.`);
+    await reply(`✅ تمت إضافة ${target} إلى نخبة بوتك.\nيستطيع استخدام البوت حتى في الوضع الخاص.`);
     return true;
 }
 
