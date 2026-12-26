@@ -1,6 +1,7 @@
 // الملصقات الصوتية: .ملصق_صوتي
 // مكتبة Baileys الحالية لا تعرف هذا النوع بعد، لذلك نضيف حقوله يدوياً عند ترميز الرسالة.
 // البنية: Message(134) → FutureProofMessage.message(1) → stickerMessage(26) → audioMessage(26) مع streamingSidecar
+import { heavy } from './lib/limit.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -57,12 +58,12 @@ export function streamingSidecar(audio, mediaKey) {
     return Buffer.concat(parts);
 }
 
-const runFfmpeg = (bin, args) => new Promise((resolve, reject) => {
+const runFfmpeg = (bin, args) => heavy(() => new Promise((resolve, reject) => {
     execFile(bin, ['-y', '-v', 'error', ...args], { timeout: 120000, maxBuffer: 16 * 1024 * 1024 }, (err, out, stderr) => {
         if (err) { err.message = `${bin}: ${String(stderr || err.message).slice(-300)}`; return reject(err); }
         resolve();
     });
-});
+}));
 async function ffmpeg(args) {
     let last;
     for (const bin of FFMPEGS) {
