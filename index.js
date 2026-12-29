@@ -16,6 +16,7 @@ import os from 'os';
 import http from 'http';
 import { AsyncLocalStorage } from 'async_hooks';
 import { handleWebsite } from './website.js';
+import { realCommandCount } from './commandCount.js';
 import { handleBotRadar, trackBots, botRadarCommandNames } from './botradar.js';
 import { initSubBots, isInstallStopped, setInstallStopped, isInstallBlocked, setInstallBlocked, handleSubBotCommand, isSubBotPrivateBlocked, getSubBotMedia, getSubBotSocks, SITE_URL } from './subbot.js';
 import { handleEmergencyCommand, setupEmergencyShield, emergencyCommandNames } from './emergency.js';
@@ -3764,7 +3765,7 @@ if (cmdBase === 'بوت') {
 
 > «┃ ⌯🔮︙الـمُـسـتـخـدم ⇠ @${sender.split('@')[0]}
 > ┃ ⌯⚙️︙حـالـة الـنـظـام ⇠ 🟢 يـعـمـل بـكـفـاءة
-> ┃ ⌯📊︙عـدد الأوامـر ⇠ ${validCommands.length} أمـراً
+> ┃ ⌯📊︙عـدد الأوامـر ⇠ ${realCommandCount} أمـراً
 > ┃ ⌯🕒︙الـتـوقـيـت ⇠ ${time}»
 
      ⊱ ────── ♟️ ────── ⊰
