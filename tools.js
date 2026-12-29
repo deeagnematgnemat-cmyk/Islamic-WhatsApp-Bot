@@ -1,6 +1,7 @@
 // ============ tools.js : قسم الأدوات (17) ============
 // مواقيت الصلاة لجميع دول العالم (الأردن بطريقة وزارة الأوقاف الأردنية) • حاسبة • تاريخ هجري/ميلادي • عملات • طقس
 // عمري • زخرفة • QR • اختصار روابط • باسورد • قرعة • تصويت • تذكير
+import { botFile, readRecord } from './botstore.js';
 import crypto from 'crypto';
 import { gifMedia } from './gifform.js';
 import { styled, styledFor } from './forms.js';
@@ -669,8 +670,8 @@ async function cmdQibla(c) {
 }
 
 const NOTES_FILE = './notes.json';
-function loadNotes() { try { const d = JSON.parse(fs.readFileSync(NOTES_FILE, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch (e) { return {}; } }
-function saveNotes(d) { try { fs.writeFileSync(NOTES_FILE, JSON.stringify(d)); } catch (e) { console.error('تعذر حفظ الملاحظات:', e?.message || e); } }
+function loadNotes() { return readRecord(NOTES_FILE); }
+function saveNotes(d) { try { fs.writeFileSync(botFile(NOTES_FILE), JSON.stringify(d)); } catch (e) { console.error('تعذر حفظ الملاحظات:', e?.message || e); } }
 async function cmdNoteAdd(c) {
     const text = String(c.args || '').trim();
     if (!text) return c.reply('📝 *الملاحظات*\n\nمثال: `.ملاحظة موعد الطبيب الخميس`\nلعرض ملاحظاتك: `.ملاحظاتي`');
