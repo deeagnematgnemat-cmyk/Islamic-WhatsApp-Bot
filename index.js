@@ -1896,7 +1896,9 @@ sock.ev.on('messages.update', (updates) => { try { for (const u of updates || []
 // ===== الحماية الفورية: قفل ثم حذف ثم إنذار قبل أي عملية أخرى =====
 const adminCache = new Map();   // المجموعة -> Promise لأرقام المشرفين (null إذا تعذر الجلب)
 const adminsOf = (meta) => new Set((meta?.participants || []).filter(p => p.admin === 'admin' || p.admin === 'superadmin').map(p => p.id.replace(/[^0-9]/g, '')));
+const adminsFetchedAt = new Map();
 const getAdmins = (gid) => {
+    if (!adminCache.has(gid)) adminsFetchedAt.set(gid, Date.now());
     if (!adminCache.has(gid)) adminCache.set(gid, sock.groupMetadata(gid).then(adminsOf).catch(() => { adminCache.delete(gid); return null; }));
     return adminCache.get(gid);
 };
@@ -1945,8 +1947,14 @@ async function enforceProtection(msg, from, sender) {
     // رسائل البوتات المنصّبة التلقائية لا تُعد مخالفة
     if (msg.key.id?.startsWith('3EB0') && ownBotIds.has(jidDigits(sender))) return false;
 
-    const admins = await getAdmins(from);
-    if (!admins || admins.has(sender.replace(/[^0-9]/g, ''))) return false;
+    const senderNum = sender.replace(/[^0-9]/g, '');
+    let admins = await getAdmins(from);
+    // المسجّل مشرفاً يُعاد التأكد منه من واتساب، فقد يكون سُحب إشرافه ولم يصل الإشعار
+    if (admins?.has(senderNum) && Date.now() - (adminsFetchedAt.get(from) || 0) > 10000) {
+        adminCache.delete(from);
+        admins = await getAdmins(from);
+    }
+    if (!admins || admins.has(senderNum)) return false;
     if (await isMainDeveloperMsg(sock, msg, sender)) return false;
 
     const settings = getGroupSetting(from);
