@@ -492,6 +492,7 @@ const welcomeStore = perBot(() => readRecord(WELCOME_FILE));
 const warnKey = (userJid) => `${pointsScope.getStore() || ''}|${userJid}`;
 // حتى لا تُحسب الرسالة الواحدة أكثر من مرة عند وجود أكثر من بوت في المجموعة
 const ownBotIds = new Set();
+const adminNotices = new Set();   // إشعار إشراف واحد حتى مع وجود أكثر من بوت في المجموعة
 const claimedWarnings = new Set();
 const spamResults = new Map();
 function spamOnce(id, check) {
@@ -1903,6 +1904,27 @@ const getAdmins = (gid) => {
     return adminCache.get(gid);
 };
 sock.ev.on('group-participants.update', ({ id }) => { adminCache.delete(id); getAdmins(id); });
+// رسالة عند إعطاء الإشراف أو سحبه
+sock.ev.on('group-participants.update', async ({ id, action, participants, author }) => {
+    try {
+        if (action !== 'promote' && action !== 'demote') return;
+        if (sock.isSubBot && (subBotsPaused() || stoppedSubBotGroups.has(id))) return;
+        const users = (participants || []).map((p) => (typeof p === 'string' ? p : (p?.id || p?.phoneNumber))).filter(Boolean);
+        if (!users.length) return;
+        const admins = await getAdmins(id);
+        if (![sock.user?.id, sock.user?.lid].some((b) => b && admins?.has(jidDigits(b)))) await new Promise((r) => setTimeout(r, 2000));
+        const key = `${id}|${action}|${users.map(jidDigits).sort().join(',')}`;
+        if (adminNotices.has(key)) return;
+        adminNotices.add(key);
+        setTimeout(() => adminNotices.delete(key), 10000);
+
+        const up = action === 'promote';
+        const tags = users.map((u) => `@${u.split('@')[0]}`).join(' ، ');
+        const by = author ? `👑 ⌯ بواسطة ↞ @${author.split('@')[0]}\n` : '';
+        const text = `╭━━━〔 ${up ? '👑' : '📉'} 〕━━━╮\n『 ${up ? 'تَـرْقِـيَـةٌ إِلَـى الإِشْـرَاف' : 'سَـحْـبُ الإِشْـرَاف'} 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ العضو ↞ ${tags}\n${by}✨ ⌯ الحالة ↞ ${up ? 'تم إعطاؤه الإشراف' : 'تم سحب الإشراف منه'}»\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
+        await sendBotMessage(sock, id, { text, mentions: author ? [...users, author] : users });
+    } catch (e) { console.error('تعذر إرسال إشعار الإشراف:', e?.message || e); }
+});
 setupEmergencyShield(sock);
 setupKingdomChallenges(sock, animeBank, animeDatabase);
 sock.ev.on('connection.update', async ({ connection }) => {
