@@ -84,6 +84,21 @@ async function numberOfJid(sock, msg, jid, useMsgKeys = false) {
     } catch (e) { return ''; }
 }
 
+const digitsOf = (j) => String(j || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+
+// معرّف الشخص المطلوب للنخبة: رقمه، وإن تعذر فمن أعضاء المجموعة، وإلا معرّفه المخفي (LID)
+async function eliteTarget(sock, msg, from, jid) {
+    let num = await numberOfJid(sock, msg, jid);
+    const lid = String(jid).endsWith('@lid') ? digitsOf(jid) : '';
+    if ((!num || num === lid) && lid) {
+        try {
+            const p = (await sock.groupMetadata(from)).participants.find((x) => digitsOf(x.id) === lid || digitsOf(x.lid) === lid);
+            num = digitsOf([p?.phoneNumber, p?.jid, p?.id].find((j) => String(j || '').endsWith('@s.whatsapp.net'))) || lid;
+        } catch (e) { num = lid; }
+    }
+    return { num, lid };
+}
+
 function fmtDuration(ms) {
     const m = Math.floor(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
     if (d) return `${d} يوم و${h % 24} ساعة`;
@@ -101,6 +116,8 @@ export async function isSubBotPrivateBlocked({ sock, msg, sender, isFromMe }) {
         if (isFromMe) return false;
         const num = await numberOfJid(sock, msg, sender, true);
         if (num && (num === owner || st.mods.includes(num))) return false;
+        const id = digitsOf(sender);   // قد لا يُعرف رقم العضو فيصل بمعرّفه المخفي
+        if (st.mods.includes(id) || Object.entries(st.lids || {}).some(([n, lid]) => lid === id && st.mods.includes(n))) return false;
         return true;
     } catch (e) { return false; }
 }
@@ -466,9 +483,11 @@ async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
     const args = cmd.split(' ').slice(1).join(' ').trim();
     const ctx = msg.message?.extendedTextMessage?.contextInfo || {};
     const isRemove = /^(حذف|ازالة|إزالة|ازاله)(\s|$)/.test(args.replace(/[أإآا]/g, 'ا')) || /^(حذف|ازالة|ازاله)(\s|$)/.test(args);
-    let target = '';
-    if (ctx.mentionedJid?.length) target = await numberOfJid(sock, msg, ctx.mentionedJid[0]);
-    else if (ctx.participant) target = await numberOfJid(sock, msg, ctx.participant);
+    let target = '', targetLid = '';
+    const targetJid = ctx.mentionedJid?.[0] || ctx.participant;
+    if (targetJid) ({ num: target, lid: targetLid } = await eliteTarget(sock, msg, from, targetJid));
+    // من أُضيف سابقاً بمعرّفه المخفي يُعرف به
+    if (targetLid && !st.mods.includes(target)) target = st.mods.find((n) => n === targetLid || st.lids?.[n] === targetLid) || target;
 
     if (!target) {
         if (args && !/^(حذف|ازالة|إزالة|ازاله)$/.test(args)) { await reply('⚠️ رد على رسالة الشخص أو اعمل له منشن.\nمثال: `.نخبة_بوتي @منشن`'); return true; }
@@ -482,14 +501,14 @@ async function handleSub16({ sock, msg, from, sender, cmd, cmdBase, isDev }) {
 
     if (isRemove) {
         if (!st.mods.includes(target)) { await reply('⚠️ هذا الشخص ليس ضمن نخبتك.'); return true; }
-        st.mods = st.mods.filter(n => n !== target); saveSettings();
+        st.mods = st.mods.filter(n => n !== target); delete st.lids?.[target]; saveSettings();
         await reply(`➖ تمت إزالة ${target} من نخبة بوتك.`);
         return true;
     }
 
     if (st.mods.includes(target)) { await reply('⚠️ هذا الشخص مضاف مسبقاً في النخبة.'); return true; }
     if (st.mods.length >= 20) { await reply('❌ الحد الأقصى للنخبة 20.'); return true; }
-    st.mods.push(target); saveSettings();
+    st.mods.push(target); if (targetLid) (st.lids ||= {})[target] = targetLid; saveSettings();
     await reply(`✅ تمت إضافة ${target} إلى نخبة بوتك.\nيستطيع استخدام البوت حتى في الوضع الخاص.`);
     return true;
 }
