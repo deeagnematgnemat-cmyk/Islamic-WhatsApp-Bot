@@ -3,6 +3,7 @@
 //  سورة • أذكار الوضوء/الطعام/السفر • الاستخارة • دعاء الكرب
 //  أسماء الله الحسنى • قصة نبي • تذكير الأذكار (مع زر الإلغاء)
 // ============================================================
+import { botFile, perBot, readRecord } from './botstore.js';
 import fs from 'fs';
 import axios from 'axios';
 import { fileURLToPath } from 'url';
@@ -347,9 +348,8 @@ function typeText(key) {
 
 // ------------------------------------------------------------ تخزين التذكيرات
 const FILE = './islamic_reminders.json';
-let store = {};
-try { const d = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (d && typeof d === 'object') store = d; } catch (e) {}
-const saveStore = () => { try { fs.writeFileSync(FILE, JSON.stringify(store)); } catch (e) {} };
+const store = perBot(() => readRecord(FILE));
+const saveStore = () => { try { fs.writeFileSync(botFile(FILE), JSON.stringify(store)); } catch (e) {} };
 
 const cancelButton = (key) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: deco('🔕 إلغاء التذكير'), id: `.الغاء_تذكير ${key}` }) });
 const cancelAllButton = () => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: deco('🔕 إلغاء كل التذكيرات'), id: '.الغاء_تذكير الكل' }) });
