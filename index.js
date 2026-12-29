@@ -468,7 +468,8 @@ try {
     Object.assign(allPoints, d.userPoints);
     Object.assign(bankAccounts, d.bankAccounts);
     Object.assign(allDaily, d.dailyRewards);
-    Object.assign(userWarnings, d.userWarnings);
+    // الإنذارات القديمة غير المرتبطة بمجموعة لا تُستعاد
+    for (const [k, v] of Object.entries(d.userWarnings || {})) if (k.indexOf('|') > 0) userWarnings[k] = v;
     Object.assign(mutedUsers, d.mutedUsers);
     Object.assign(vipJids, d.vipJids);
     Object.assign(groupSettings, d.groupSettings);
@@ -496,31 +497,45 @@ const WELCOME_FILE = './group_welcome.json';
 let welcomeStore = {};
 try { welcomeStore = JSON.parse(fs.readFileSync(WELCOME_FILE, 'utf8')) || {}; } catch (e) { welcomeStore = {}; }
 
+// إنذارات كل مجموعة منفصلة: المفتاح «معرف المجموعة|العضو»
+const warnKey = (userJid) => `${pointsScope.getStore() || ''}|${userJid}`;
+// حتى لا تُحسب الرسالة الواحدة أكثر من مرة عند وجود أكثر من بوت في المجموعة
+const ownBotIds = new Set();
+const claimedWarnings = new Set();
+const spamResults = new Map();
+function spamOnce(id, check) {
+    if (!spamResults.has(id)) {
+        spamResults.set(id, check());
+        if (spamResults.size > 5000) spamResults.delete(spamResults.keys().next().value);
+    }
+    return spamResults.get(id);
+}
+
 function cleanExpiredWarnings(userJid) {
-    if (!userWarnings[userJid]) return;
+    if (!userWarnings[warnKey(userJid)]) return;
     const twoDaysInMs = 2 * 24 * 60 * 60 * 1000;
     const now = Date.now();
-    userWarnings[userJid] = userWarnings[userJid].filter(timestamp => (now - timestamp) < twoDaysInMs);
-    if (userWarnings[userJid].length === 0) delete userWarnings[userJid];
+    userWarnings[warnKey(userJid)] = userWarnings[warnKey(userJid)].filter(timestamp => (now - timestamp) < twoDaysInMs);
+    if (userWarnings[warnKey(userJid)].length === 0) delete userWarnings[warnKey(userJid)];
 }
 
 function getUserWarningCount(userJid) {
     cleanExpiredWarnings(userJid);
-    return userWarnings[userJid] ? userWarnings[userJid].length : 0;
+    return userWarnings[warnKey(userJid)] ? userWarnings[warnKey(userJid)].length : 0;
 }
 
 function addWarningToUser(userJid) {
     cleanExpiredWarnings(userJid);
-    if (!userWarnings[userJid]) userWarnings[userJid] = [];
-    userWarnings[userJid].push(Date.now());
-    return userWarnings[userJid].length;
+    if (!userWarnings[warnKey(userJid)]) userWarnings[warnKey(userJid)] = [];
+    userWarnings[warnKey(userJid)].push(Date.now());
+    return userWarnings[warnKey(userJid)].length;
 }
 
 function removeOneWarningFromUser(userJid) {
     cleanExpiredWarnings(userJid);
-    if (userWarnings[userJid] && userWarnings[userJid].length > 0) {
-        userWarnings[userJid].pop();
-        if (userWarnings[userJid].length === 0) delete userWarnings[userJid];
+    if (userWarnings[warnKey(userJid)] && userWarnings[warnKey(userJid)].length > 0) {
+        userWarnings[warnKey(userJid)].pop();
+        if (userWarnings[warnKey(userJid)].length === 0) delete userWarnings[warnKey(userJid)];
     }
 }
 
@@ -1326,7 +1341,7 @@ async function handleGroupFunCommand({ sock, msg, from, sender, cmd, trimmedBody
         const points = userPoints[target] || 0;
         const totalMsgs = groupFun.msgs[from]?.[target] || 0;
         const todayMsgs = userMessagesCount[from]?.[getJordanDateKey()]?.[target] || 0;
-        const warns = (userWarnings[target] || []).filter((t) => now - t < 2 * 86400000).length;
+        const warns = (userWarnings[warnKey(target)] || []).filter((t) => now - t < 2 * 86400000).length;
         const title = groupTitles[from]?.[target] || 'بدون لقب';
         const caption = `╭━━━〔 🪪 〕━━━╮\n『 بِـطَـاقَـةُ الـعُـضْـو 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ العضو ↞ @${target.split('@')[0]}\n🏷️ ⌯ اللقب ↞ ${title}\n🎖️ ⌯ الرتبة ↞ ${gfRank(lvl)}\n📈 ⌯ المستوى ↞ ${lvl} (${gfN(xp)} / ${gfN(next)} خبرة)\n🏆 ⌯ الترتيب ↞ ${pos} من ${total}\n💰 ⌯ النقاط ↞ ${gfN(points)}\n💬 ⌯ الرسائل ↞ ${gfN(totalMsgs)} (اليوم ${gfN(todayMsgs)})\n⚠️ ⌯ الإنذارات ↞ ${warns}/3»\n\n${gfBar(pct)} ${Math.round(pct * 100)}%`;
         const pp = await getUserProfilePic(sock, target);
@@ -1839,6 +1854,7 @@ if (connection === 'close') {
     }
 } else if (connection === 'connecting') {
 } else if (connection === 'open') {
+    for (const id of [sock.user?.id, sock.user?.lid]) if (id) ownBotIds.add(jidDigits(id));
     console.log('👑 تم الاتصال بالواتساب بنجاح 👑');
 }
 });
@@ -1923,10 +1939,23 @@ const deleteNow = async (gid, key) => {
     }
 };
 
+// البوت غير المشرف ينتظر قليلاً ليحسب البوت المشرف الإنذار أولاً
+async function claimWarning(gid, msgId) {
+    const admins = await getAdmins(gid);
+    if (![sock.user?.id, sock.user?.lid].some((id) => id && admins?.has(jidDigits(id)))) await new Promise((r) => setTimeout(r, 2000));
+    const id = `${gid}|${msgId}`;
+    if (claimedWarnings.has(id)) return false;
+    claimedWarnings.add(id);
+    if (claimedWarnings.size > 5000) claimedWarnings.delete(claimedWarnings.values().next().value);
+    return true;
+}
+
 // ترجع true إذا كانت الرسالة مخالفة وتمت معالجتها
 async function enforceProtection(msg, from, sender) {
     if (sock.isSubBot && (stoppedSubBotGroups.has(from) || subBotsPaused())) return false;
     if (mutedUsers[from]?.[sender] > Date.now()) return false;
+    // رسائل البوتات المنصّبة التلقائية لا تُعد مخالفة
+    if (msg.key.id?.startsWith('3EB0') && ownBotIds.has(jidDigits(sender))) return false;
 
     const admins = await getAdmins(from);
     if (!admins || admins.has(sender.replace(/[^0-9]/g, ''))) return false;
@@ -1939,7 +1968,7 @@ async function enforceProtection(msg, from, sender) {
     const lowerBody = trimmedBody.toLowerCase();
     const wordsInBody = lowerBody.split(/\s+/);
     const hasBadWord = strictBadWords.some(badWord => wordsInBody.includes(badWord));
-    const spamKind = checkSpam(from, sender, message);
+    const spamKind = spamOnce(`${from}|${msg.key.id}`, () => checkSpam(from, sender, message));
 
     let violationType = '';
     let count = 1;   // إنذار لكل جهة اتصال
@@ -1964,7 +1993,7 @@ async function enforceProtection(msg, from, sender) {
     lockNow(from);
     const deletion = deleteNow(from, msg.key);
     const kickId = from + '|' + sender;
-    if (justKicked.has(kickId)) { await deletion; return true; }
+    if (justKicked.has(kickId) || !(await claimWarning(from, msg.key.id))) { await deletion; return true; }
 
     // يُحسب الإنذار فوراً ودون انتظار الشبكة حتى لا يضيع أي إنذار
     let activeWarnings = 0;
@@ -1975,7 +2004,7 @@ async function enforceProtection(msg, from, sender) {
             try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); }
             catch (e) { justKicked.delete(kickId); throw e; }
             setTimeout(() => justKicked.delete(kickId), 15000);
-            delete userWarnings[sender];
+            delete userWarnings[warnKey(sender)];
             await sendBotMessage(sock, from, { text: `🚨 @${sender.split('@')[0]} تم طردك لتجاوزك الحد الأقصى من الإنذارات (${violationType})!`, mentions: [sender] });
         } else {
             const alertMsg = `⚠️ تنبيه ومخالفة (${violationType})!\n👤 العضو: @${sender.split('@')[0]}\n📌 الإنذار الحالي: [${activeWarnings}/3]\n⏳ ينتهي الإنذار تلقائياً بعد مرور 48 ساعة (يومين).\n🔒 تم قفل الشات تلقائياً بسبب المخالفة.`;
@@ -2451,11 +2480,12 @@ if (cmdBase === 'بوم') {
 if (cmdBase === 'اضف_انذار') {    
     const targetUser = getTargetUser(msg);    
     if (!targetUser) return sendBotMessage(sock, from, { text: '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n📌 تَـنْـبِـيـه\n\n╎ يرجى عمل منشن للشخص المطلوب.\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐' });    
+    if (!(await claimWarning(from, msg.key.id))) return;
     const activeWarnings = addWarningToUser(targetUser);
 
     if (activeWarnings >= 3) {    
         await sock.groupParticipantsUpdate(from, [targetUser], 'remove');    
-        delete userWarnings[targetUser];    
+        delete userWarnings[warnKey(targetUser)];    
         return sendBotMessage(sock, from, { text: `🚨 @${targetUser.split('@')[0]} تم طردك لتجاوزك الحد الأقصى من الإنذارات!`, mentions: [targetUser] });    
     }    
 
@@ -2466,6 +2496,7 @@ if (cmdBase === 'اضف_انذار') {
 if (cmdBase === 'ازل_انذار' || cmdBase === 'حذف_انذار') {    
     const targetUser = getTargetUser(msg);    
     if (!targetUser) return sendBotMessage(sock, from, { text: '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n📌 تَـنْـبِـيـه\n\n╎ يرجى عمل منشن للشخص المطلوب.\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐' });    
+    if (!(await claimWarning(from, msg.key.id))) return;
     removeOneWarningFromUser(targetUser);
     const text = `╭━━━〔 ✅ 〕━━━╮\n『 إِلْـغَـاءُ الإِنْـذَار 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ العضو ↞ @${targetUser.split('@')[0]}\n👑 ⌯ المسؤول ↞ @${sender.split('@')[0]}\n🧾 ⌯ الإجراء ↞ حذف التحذير\n✨ ⌯ الحالة ↞ تمت إعادة ضبط التحذيرات»\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
     return sendBotMessage(sock, from, { text, mentions: [targetUser, sender] });    
@@ -2474,7 +2505,7 @@ if (cmdBase === 'ازل_انذار' || cmdBase === 'حذف_انذار') {
 if (cmdBase === 'صفر') {    
     const targetUser = getTargetUser(msg);    
     if (!targetUser) return sendBotMessage(sock, from, { text: '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n📌 تَـنْـبِـيـه\n\n╎ يرجى عمل منشن للشخص المطلوب.\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐' });    
-    delete userWarnings[targetUser];    
+    delete userWarnings[warnKey(targetUser)];    
     return sendBotMessage(sock, from, { text: `✅ تم تصفير إنذارات العضو @${targetUser.split('@')[0]}.`, mentions: [targetUser] });    
 }    
 
@@ -2485,7 +2516,8 @@ if (cmdBase === 'عدد_الانذارات') {
 }    
 
 if (cmdBase === 'قائمة_الانذارات') {
-    let allUsers = Object.keys(userWarnings);
+    const prefix = `${from}|`;
+    let allUsers = Object.keys(userWarnings).filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length));
     let activeWarnedUsers = allUsers.filter(u => getUserWarningCount(u) > 0);
     if (activeWarnedUsers.length === 0) return sendBotMessage(sock, from, { text: '📋 لا يوجد أي عضو لديه إنذارات نشطة حالياً!' });
 
