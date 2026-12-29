@@ -21,6 +21,6 @@ export function styledFor(forms, name, text) {
 }
 
 // رسائل التنبيه والخطأ وطريقة الاستخدام
-export function styledAlert(text) {
-    return /^\s*(📌|⚠️|❌|⏳)/.test(String(text ?? '')) ? styled('🔔', 'تنبيه', text) : text;
+export function styledAlert(text, icon = '🔔', title = 'تنبيه') {
+    return /^\s*(📌|⚠️|❌|⏳)/.test(String(text ?? '')) ? styled(icon, title, text) : text;
 }
