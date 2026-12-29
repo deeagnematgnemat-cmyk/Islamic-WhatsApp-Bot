@@ -1,4 +1,5 @@
 // قسم الطوارئ: درع، موثوق، نسخة_المجموعة، استرجاع
+import { botFile, perBot, readRecord } from './botstore.js';
 import fs from 'fs';
 import path from 'path';
 import { sendSectionWithButtons } from './menu.js';
@@ -35,13 +36,10 @@ const SECTION_TEXT =
 ┈┈┈┈┈┈┈┈┈
 𝑬𝑴𝑬𝑹𝑮𝑬𝑵𝑪𝒀`;
 
-let data = {};
-try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {
-    if (e.code !== 'ENOENT') console.error('تعذر قراءة بيانات الطوارئ:', e.message);
-}
+const data = perBot(() => readRecord(FILE));
 const save = () => {
-    fs.mkdirSync(path.dirname(FILE), { recursive: true });
-    fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
+    fs.mkdirSync(path.dirname(botFile(FILE)), { recursive: true });
+    fs.writeFileSync(botFile(FILE), JSON.stringify(data, null, 2));
 };
 const groupData = (id) => (data[id] ||= { shield: false, trusted: [], backup: null });
 
