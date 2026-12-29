@@ -1,12 +1,12 @@
+import { botId, botFile, perBot, readRecord } from './botstore.js';
 import { styled } from './forms.js';
 // رادار البوتات: .كشف_البوتات و .طرد_البوتات
 import fs from 'fs';
 
 const FILE = './group_bots.json';
-let store = {};   // المجموعة -> { الرقم: { sure, replies: [] } }
-try { store = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch (e) { store = {}; }
-let timer = null;
-const save = () => { timer ||= setTimeout(() => { timer = null; try { fs.writeFileSync(FILE, JSON.stringify(store)); } catch (e) {} }, 5000); };
+const store = perBot(() => readRecord(FILE));
+const timers = new Map();
+const save = () => { const id = botId(); if (!timers.has(id)) timers.set(id, setTimeout(() => { timers.delete(id); try { fs.writeFileSync(botFile(FILE), JSON.stringify(store)); } catch (e) {} }, 5000)); };
 
 export const botRadarCommandNames = ['كشف_البوتات', 'طرد_البوتات'];
 
