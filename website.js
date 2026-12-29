@@ -174,8 +174,11 @@ const KINGDOM_FILES = {
 export function handleWebsite(req, res, mainNumber, bankData) {
     const url = new URL(req.url, 'http://x');
     // موقع مملكة ڤينلاند
-    if (req.method === 'GET' && KINGDOM_FILES[url.pathname]) {
-        const [name, type] = KINGDOM_FILES[url.pathname];
+    // يقبل /kingdom/ و /Kingdom وأي رمز زائد يلتصق بآخر الرابط
+    const path = url.pathname.toLowerCase();
+    const key = KINGDOM_FILES[path] ? path : path.startsWith('/kingdom') ? '/kingdom' : null;
+    if (req.method === 'GET' && key) {
+        const [name, type] = KINGDOM_FILES[key];
         const data = readFileSync(new URL('./' + name, import.meta.url));
         const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');   // يحتاجه تشغيل الفيديو على الجوال
         const start = range ? Number(range[1]) : 0;
