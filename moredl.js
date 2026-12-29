@@ -11,6 +11,7 @@ import {
     DlError, withSlot, searchVideos, getVideoInfo, downloadYt, fetchThumb,
     parseYtInput, isYtId, fmtDuration, fmtViews, _ext
 } from './lib/dl.js';
+import { _test } from './lib/dl.js';
 import { searchTikTok } from './lib/tiktok/search.js';
 import { downloadTikTok, verifyVideo, isTikTokVideoUrl } from './lib/tiktok/download.js';
 
@@ -311,12 +312,65 @@ async function sendAudio(c, r, extraRows = []) {
     ]], `🤖 ${DEV}`));
 }
 
+// ---------------------------------------------------------------- .اغنية : عدة محاولات ثم مصدر احتياطي
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// إن كان البوت مشغولاً بتنزيلات أخرى ينتظر دوره (حتى 5 دقائق) بدل الرفض
+async function queued(task) {
+    for (let i = 0; ; i++) {
+        try { return await withSlot(task); }
+        catch (e) { if (i >= 100 || !String(e?.friendly || '').startsWith('⏳')) throw e; await pause(3000); }
+    }
+}
+async function soundCloudSong(q) {
+    const { getYtdlp, baseFlags, run, mkjob, rmrf, findOut, toAudio, finishFile, safeName } = _ext;
+    const bin = await getYtdlp();
+    const flags = await baseFlags(bin);
+    const found = await run(bin, [...flags, '--flat-playlist', '-J', `scsearch8:${q.slice(0, 200)}`], { timeout: 60000 });
+    const list = (JSON.parse(found.stdout).entries || []).filter((x) => x.url && (!x.duration || (x.duration >= 45 && x.duration <= 20 * 60)));
+    for (const x of list.slice(0, 3)) {
+        const dir = mkjob();
+        try {
+            await run(bin, [...flags, '-f', 'ba[format_id!*=preview]/b[format_id!*=preview]', '--no-playlist', '-o', path.join(dir, 'raw.%(ext)s'), x.url], { timeout: 180000 });
+            const file = findOut(dir, ['.mp3', '.m4a', '.opus', '.ogg', '.aac', '.webm', '.mp4']);
+            if (!file) continue;
+            const a = await toAudio(file, dir);
+            return { info: { title: x.title || q }, buffer: finishFile(a.file), mime: a.mime, fileName: safeName(x.title || q) + a.ext };
+        } catch (e) { console.error('[اغنية] SoundCloud:', String(e?.stderr || e?.message || e).slice(-300)); }
+        finally { rmrf(dir); }
+    }
+    return null;
+}
+async function findSong(q) {
+    let items = [], last;
+    try { items = await searchVideos(q, 8); }
+    catch (e) {
+        last = e;
+        try { items = (await _test.searchYtScrape(q, 8)).map(_test.remember); } catch (e2) {}
+    }
+    const fits = items.filter((v) => !v.live && (!v.duration || (v.duration >= 45 && v.duration <= 20 * 60)));
+    for (const v of fits.slice(0, 3)) {
+        try { return await queued(() => downloadYt(v.id, 'mp3')); }
+        catch (e) { last = e; console.error('[اغنية] يوتيوب:', v.id, e?.debug || e?.message || e); }
+    }
+    try { const r = await queued(() => soundCloudSong(q)); if (r) return r; }
+    catch (e) { console.error('[اغنية] SoundCloud:', e?.message || e); }
+    throw last || new DlError('❌ لم أجد نتائج مناسبة، جرّب كلمات أخرى.');
+}
+
 async function cmdSong(c) {
     const q = String(c.args || '').trim();
     if (!q) return c.reply(usage('.اغنية', '<اسم الأغنية>', 'فيروز سلامات', false));
     await waiting(c, '🎧', 'صوت MP3', '');
-    const r = await audioFromSearch(q, { minSec: 45, maxSec: 20 * 60 });
-    return sendAudio(c, r);
+    const r = await findSong(q);
+    // إعادة المحاولة إن تعثر الإرسال
+    let sent = false;
+    const media = async (content) => {
+        for (let i = 0; ; i++) {
+            try { await c.media(content); sent = true; return; }
+            catch (e) { if (sent || i >= 2) throw e; await pause(3000); }
+        }
+    };
+    return sendAudio({ ...c, media }, r);
 }
 
 async function cmdLecture(c) {
