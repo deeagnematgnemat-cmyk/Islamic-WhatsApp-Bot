@@ -2,6 +2,7 @@ import { botId, runAsBot, eachBot, botFile, perBot, readRecord } from './botstor
 import { handleMaintenanceCommand, maintenanceCommandNames } from './maintenance.js';
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 import { styled, styledFor } from './forms.js';
+import { enableDecor, runWithDecor, setDecor, setDecorCommand } from './decor.js';
 import { startFormsEdit, handleFormsInput } from './formsEditor.js';
 import * as BaileysNs from '@whiskeysockets/baileys';
 import { gifMedia } from './gifform.js';
@@ -1810,6 +1811,7 @@ setupReminders(sock);
 setupIslamicReminders(sock, sendBotMessage, (gid) => sock.isSubBot && stoppedSubBotGroups.has(gid));
 setupWatchdog(sock);
 if (subInfo && subInfo.onSock) subInfo.onSock(sock);
+enableDecor(sock);
 
 sock.ev.on('connection.update', async (u) => {
 const { connection, lastDisconnect, qr } = u;
@@ -2130,7 +2132,10 @@ if (isSenderDev && !msg.message.reactionMessage && !msg.message.protocolMessage)
 
 if (privateBlocked) return;
 
+if (trimmedBody.startsWith('.')) setDecorCommand(trimmedBody);
+else if (isGroup) setDecor('🤖', 'الذكاء');
 if (isGroup && !trimmedBody.startsWith('.') && await handleAIReply({ sock, msg, from, sender, trimmedBody })) return;
+if (isGroup && !trimmedBody.startsWith('.')) setDecor('🎮', 'الفعالية');
 if (isGroup && !trimmedBody.startsWith('.') && await handleKingdomAnswer({ sock, msg, from, sender, trimmedBody, bank: animeBank })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleAnimeAnswer({ sock, msg, from, sender, isGroup, trimmedBody, bank: animeBank })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleExtrasAnswer({ sock, msg, from, sender, trimmedBody, bank: animeBank, sendBotMessage })) return;
@@ -4290,8 +4295,8 @@ if (cmdBase === 'مكافأة' || cmd === 'هدية') {
 
 // معالجة كل الرسائل الواصلة معاً (واتساب قد يرسل عدة رسائل في دفعة واحدة) وبشكل متوازٍ
 sock.ev.on('messages.upsert', (m) => {
-    if (!m.messages || m.messages.length <= 1) { onUpsert(m).catch(e => console.error('خطأ في معالجة الرسالة:', e?.message || e)); return; }
-    for (const one of m.messages) onUpsert({ ...m, messages: [one] }).catch(e => console.error('خطأ في معالجة الرسالة:', e?.message || e));
+    if (!m.messages || m.messages.length <= 1) { runWithDecor(() => onUpsert(m)).catch(e => console.error('خطأ في معالجة الرسالة:', e?.message || e)); return; }
+    for (const one of m.messages) runWithDecor(() => onUpsert({ ...m, messages: [one] })).catch(e => console.error('خطأ في معالجة الرسالة:', e?.message || e));
 });
 
 }
