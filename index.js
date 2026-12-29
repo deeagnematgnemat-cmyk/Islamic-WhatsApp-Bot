@@ -1,3 +1,4 @@
+import { botId, runAsBot, eachBot, botFile, perBot, readRecord } from './botstore.js';
 import { handleMaintenanceCommand, maintenanceCommandNames } from './maintenance.js';
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 import { styled, styledFor } from './forms.js';
@@ -360,9 +361,8 @@ let botLogs = [];
 
 // ===== الزيجات المسجّلة (لكل مجموعة) =====
 const MARRIAGES_FILE = './marriages.json';
-let marriages = {};
-try { marriages = JSON.parse(fs.readFileSync(MARRIAGES_FILE, 'utf8')) || {}; } catch (e) { marriages = {}; }
-function saveMarriages() { try { fs.writeFileSync(MARRIAGES_FILE, JSON.stringify(marriages)); } catch (e) {} }
+const marriages = perBot(() => readRecord(MARRIAGES_FILE));
+function saveMarriages() { try { fs.writeFileSync(botFile(MARRIAGES_FILE), JSON.stringify(marriages)); } catch (e) {} }
 const marriageId = (j) => String(j).split('@')[0].split(':')[0];
 const coupleKey = (a, b) => [a, b].map(marriageId).sort().join('+');
 // زواج العضو في المجموعة (إن وُجد): [المفتاح, [العريس, العروس, وقت الزواج]]
@@ -371,9 +371,8 @@ const marriageOf = (groupId, jid) => Object.entries(marriages[groupId] || {}).fi
 // ===== صورة/فيديو إعلان الزواج (لكل مجموعة) =====
 const MARRIAGE_MEDIA_FILE = './marriage_media.json';
 const MARRIAGE_MEDIA_DIR = './marriage_media';
-let marriageMedia = {};
-try { marriageMedia = JSON.parse(fs.readFileSync(MARRIAGE_MEDIA_FILE, 'utf8')) || {}; } catch (e) { marriageMedia = {}; }
-function saveMarriageMedia() { try { fs.writeFileSync(MARRIAGE_MEDIA_FILE, JSON.stringify(marriageMedia)); } catch (e) {} }
+const marriageMedia = perBot(() => readRecord(MARRIAGE_MEDIA_FILE));
+function saveMarriageMedia() { try { fs.writeFileSync(botFile(MARRIAGE_MEDIA_FILE), JSON.stringify(marriageMedia)); } catch (e) {} }
 
 function getJordanTime() {
     return new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Amman', hour: '2-digit', minute: '2-digit', hour12: true });
@@ -404,6 +403,7 @@ async function sendBotMessage(sock, jid, content, options = {}) {
 }
 
 // نقاط منفصلة لكل مجموعة: المفتاح «معرف المجموعة|العضو»، والخاص يبقى بمعرف العضو
+const readBotData = () => readRecord('./bot_data.json');
 const pointsScope = new AsyncLocalStorage();
 const perGroup = (store) => {
     const key = (jid) => (pointsScope.getStore() ? `${pointsScope.getStore()}|${jid}` : jid);
@@ -417,10 +417,11 @@ const perGroup = (store) => {
         set: (s, jid, value) => { s[key(jid)] = value; return true; }
     });
 };
-const allPoints = {};
+const allPoints = perBot(() => readBotData().userPoints || {});
 const userPoints = perGroup(allPoints);
-let userWarnings = {};
-let bankAccounts = {};
+// الإنذارات القديمة غير المرتبطة بمجموعة لا تُستعاد
+const userWarnings = perBot(() => Object.fromEntries(Object.entries(readBotData().userWarnings || {}).filter(([k]) => k.indexOf('|') > 0)));
+const bankAccounts = perBot(() => readBotData().bankAccounts || {});
 let activeGames = {};
 // أي فعالية أو لعبة شغالة في المجموعة (من أي قسم)
 const isEventRunning = (from) => !!activeGames[from] || isAnimeBusy(from) || isExtrasBusy(from)
@@ -438,64 +439,54 @@ function isEventStart(cmd, cmdBase, from) {
     if (cmdBase === 'مزاد') return !!args && args !== 'الغاء';                     // عرض المزاد أو إلغاؤه مسموح
     return true;
 } 
-const allDaily = {};
+const allDaily = perBot(() => readBotData().dailyRewards || {});
 const dailyRewards = perGroup(allDaily);
-let mutedUsers = {};
-let userMessagesCount = {};
+const mutedUsers = perBot(() => readBotData().mutedUsers || {});
 const USER_MSGS_FILE = './user_msgs.json';
-let userNames = {};
-let userMsgsDirty = false;
-try {
-    const d = JSON.parse(fs.readFileSync(USER_MSGS_FILE, 'utf8'));
-    if (d && d.counts) userMessagesCount = d.counts;
-    if (d && d.names) userNames = d.names;
+const userMsgs = perBot(() => {
+    const d = readRecord(USER_MSGS_FILE);
+    const counts = d.counts || {};
     const cutoff = new Date(Date.now() - 90 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Amman' });
-    for (const g of Object.keys(userMessagesCount)) for (const k of Object.keys(userMessagesCount[g])) if (k < cutoff) delete userMessagesCount[g][k];
-} catch (e) {}
+    for (const g of Object.keys(counts)) for (const k of Object.keys(counts[g])) if (k < cutoff) delete counts[g][k];
+    return { counts, names: d.names || {} };
+});
+const userMessagesCount = perBot(() => userMsgs.counts);
+const userNames = perBot(() => userMsgs.names);
+let userMsgsDirty = false;
 setInterval(() => {
     if (!userMsgsDirty) return;
     userMsgsDirty = false;
-    try { fs.writeFileSync(USER_MSGS_FILE, JSON.stringify({ counts: userMessagesCount, names: userNames })); } catch (e) {}
+    eachBot(() => { try { fs.writeFileSync(botFile(USER_MSGS_FILE), JSON.stringify({ counts: userMessagesCount, names: userNames })); } catch (e) {} });
 }, 30000);
-let groupSettings = {};
+const groupSettings = perBot(() => readBotData().groupSettings || {});
 // حفظ النقاط والبنك والإنذارات والكتم والنخبة وإعدادات المجموعات حتى لا تضيع عند إعادة التشغيل
 const DATA_FILE = './bot_data.json';
-let groupTitles = {};
-let groupReservedTitles = {};
+const groupTitles = perBot(() => readBotData().groupTitles || {});
+const groupReservedTitles = perBot(() => readBotData().groupReservedTitles || {});
 const botData = () => JSON.stringify({ userPoints: allPoints, bankAccounts, dailyRewards: allDaily, userWarnings, mutedUsers, vipUsers, vipJids, groupSettings, groupTitles, groupReservedTitles });
-try {
-    const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    Object.assign(allPoints, d.userPoints);
-    Object.assign(bankAccounts, d.bankAccounts);
-    Object.assign(allDaily, d.dailyRewards);
-    // الإنذارات القديمة غير المرتبطة بمجموعة لا تُستعاد
-    for (const [k, v] of Object.entries(d.userWarnings || {})) if (k.indexOf('|') > 0) userWarnings[k] = v;
-    Object.assign(mutedUsers, d.mutedUsers);
+{
+    const d = readBotData();   // النخبة من صلاحيات المطور: مشتركة بين كل البوتات
     Object.assign(vipJids, d.vipJids);
-    Object.assign(groupSettings, d.groupSettings);
-    Object.assign(groupTitles, d.groupTitles);
-    Object.assign(groupReservedTitles, d.groupReservedTitles);
     if (Array.isArray(d.vipUsers)) vipUsers = d.vipUsers;
-} catch (e) {
-    // ملف تالف: نحتفظ بنسخة منه قبل أن يُكتب فوقه
-    if (e.code !== 'ENOENT') { console.error('تعذرت قراءة بيانات البوت:', e?.message || e); try { fs.copyFileSync(DATA_FILE, DATA_FILE + '.bak'); } catch (err) {} }
 }
-let lastBotData = botData();
+const lastBotData = new Map([['', botData()]]);
 function saveBotData() {
-    try {
-        const data = botData();
-        if (data === lastBotData) return;
-        fs.writeFileSync(DATA_FILE + '.tmp', data);
-        fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
-        lastBotData = data;
-    } catch (e) { console.error('تعذر حفظ بيانات البوت:', e?.message || e); }
+    eachBot(() => {
+        try {
+            const data = botData();
+            if (data === lastBotData.get(botId())) return;
+            const file = botFile(DATA_FILE);
+            fs.writeFileSync(file + '.tmp', data);
+            fs.renameSync(file + '.tmp', file);
+            lastBotData.set(botId(), data);
+        } catch (e) { console.error('تعذر حفظ بيانات البوت:', e?.message || e); }
+    });
 }
 setInterval(saveBotData, 3000);
 process.on('exit', saveBotData);
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
 const WELCOME_FILE = './group_welcome.json';
-let welcomeStore = {};
-try { welcomeStore = JSON.parse(fs.readFileSync(WELCOME_FILE, 'utf8')) || {}; } catch (e) { welcomeStore = {}; }
+const welcomeStore = perBot(() => readRecord(WELCOME_FILE));
 
 // إنذارات كل مجموعة منفصلة: المفتاح «معرف المجموعة|العضو»
 const warnKey = (userJid) => `${pointsScope.getStore() || ''}|${userJid}`;
@@ -803,13 +794,12 @@ function applyMemberMention(text, user) {
 function persistWelcome(groupId) {
 const g = getGroupSetting(groupId);
 welcomeStore[groupId] = { welcome: !!g.welcome, goodbye: !!g.goodbye, welcomeText: g.welcomeText || '', goodbyeText: g.goodbyeText || '', welcomeImage: g.welcomeImage || '' };
-try { fs.writeFileSync(WELCOME_FILE, JSON.stringify(welcomeStore)); } catch (e) {}
+try { fs.writeFileSync(botFile(WELCOME_FILE), JSON.stringify(welcomeStore)); } catch (e) {}
 }
 
 // ===== أوامر المجموعات الإضافية: قوانين / منشن_المشرفين / حظر_اكواد / غير_المتفاعلين / طرد_غير_المتفاعلين / قفل_مؤقت / جدولة_قفل =====
 const GROUP_EXTRA_FILE = './group_extra.json';
-let groupExtra = { rules: {}, blockedCodes: {}, lastSeen: {}, joined: {}, trackStart: {}, tempLocks: {}, schedules: {} };
-try { const d = JSON.parse(fs.readFileSync(GROUP_EXTRA_FILE, 'utf8')); if (d && typeof d === 'object') groupExtra = { ...groupExtra, ...d }; } catch (e) {}
+const groupExtra = perBot(() => ({ ...{ rules: {}, blockedCodes: {}, lastSeen: {}, joined: {}, trackStart: {}, tempLocks: {}, schedules: {} }, ...readRecord(GROUP_EXTRA_FILE) }));
 let groupExtraDirty = false;
 let groupExtraFlusher = null;
 const mentionAdminsCooldown = {};
@@ -831,7 +821,7 @@ function normalizeGroupExtraCmd(cmd) {
     if (m && GE_CMDS.has(m[1])) cmd = cmd.replace('\n', ' ');
     return cmd;
 }
-function saveGroupExtra() { try { fs.writeFileSync(GROUP_EXTRA_FILE, JSON.stringify(groupExtra)); } catch (e) {} groupExtraDirty = false; }
+function saveGroupExtra() { try { fs.writeFileSync(botFile(GROUP_EXTRA_FILE), JSON.stringify(groupExtra)); } catch (e) {} groupExtraDirty = false; }
 function jidDigits(j) { return String(j || '').split('@')[0].split(':')[0].replace(/\D/g, ''); }
 function memberKeys(p) { return [p?.id, p?.phoneNumber, p?.lid, p?.jid].map(jidDigits).filter(Boolean); }
 function toLatinDigits(str) { return String(str || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }
@@ -1084,7 +1074,7 @@ function setupGroupAutomation(sock) {
 
     // مجدول القفل المؤقت والقفل المجدول + حفظ دوري
     if (!groupExtraFlusher) {
-        groupExtraFlusher = setInterval(() => { if (groupExtraDirty) saveGroupExtra(); }, 30000);
+        groupExtraFlusher = setInterval(() => { if (groupExtraDirty) eachBot(saveGroupExtra); }, 30000);
         if (groupExtraFlusher.unref) groupExtraFlusher.unref();
     }
     const timer = setInterval(async () => {
@@ -1124,8 +1114,7 @@ function setupGroupAutomation(sock) {
 
 // ===== قسم المجموعات المميز: مستويات / تايتن / أعياد ميلاد / بطاقة / مزاد / كبسولة =====
 const GROUP_FUN_FILE = './group_fun.json';
-let groupFun = { xp: {}, msgs: {}, births: {}, capsules: [], levelNotice: {} };
-try { const d = JSON.parse(fs.readFileSync(GROUP_FUN_FILE, 'utf8')); if (d && typeof d === 'object') groupFun = { ...groupFun, ...d }; } catch (e) {}
+const groupFun = perBot(() => ({ ...{ xp: {}, msgs: {}, births: {}, capsules: [], levelNotice: {} }, ...readRecord(GROUP_FUN_FILE) }));
 let groupFunDirty = false;
 let groupFunFlusher = null;
 const gfSeen = new Set();
@@ -1148,7 +1137,7 @@ function normalizeGroupFunCmd(cmd) {
     for (const [re, to] of GF_ALIASES) { if (re.test(cmd)) { cmd = cmd.replace(re, to); break; } }
     return cmd;
 }
-function saveGroupFun() { try { fs.writeFileSync(GROUP_FUN_FILE, JSON.stringify(groupFun)); } catch (e) {} groupFunDirty = false; }
+function saveGroupFun() { try { fs.writeFileSync(botFile(GROUP_FUN_FILE), JSON.stringify(groupFun)); } catch (e) {} groupFunDirty = false; }
 const GF_RANKS = [[0, 'أكاديمي 🥋'], [1, 'جينين 🍃'], [3, 'تشونين 🍂'], [5, 'جونين ⚔️'], [8, 'أنبو 🎭'], [12, 'سانين 🐸'], [16, 'كاجي 👑'], [20, 'هوكاجي 🔥']];
 function gfLevel(xp) { return Math.floor(Math.sqrt((xp || 0) / 100)); }
 function gfXpFor(level) { return level * level * 100; }
@@ -1486,7 +1475,7 @@ function setupGroupFun(sock) {
         } catch (e) {}
     });
     if (!groupFunFlusher) {
-        groupFunFlusher = setInterval(() => { if (groupFunDirty) saveGroupFun(); }, 30000);
+        groupFunFlusher = setInterval(() => { if (groupFunDirty) eachBot(saveGroupFun); }, 30000);
         if (groupFunFlusher.unref) groupFunFlusher.unref();
     }
     const timer = setInterval(() => { gfTick(sock).catch(() => {}); }, 20000);
@@ -1495,18 +1484,17 @@ function setupGroupFun(sock) {
 
 // ===== كشف الرسائل المحذوفة والمعدّلة (لكل مجموعة على حدة) =====
 const DETECT_FILE = './group_detect.json';
-let detectStore = {};
-try { detectStore = JSON.parse(fs.readFileSync(DETECT_FILE, 'utf8')) || {}; } catch (e) { detectStore = {}; }
+const detectStore = perBot(() => readRecord(DETECT_FILE));
 function setDetect(groupId, key, val) {
 detectStore[groupId] = { ...(detectStore[groupId] || {}), [key]: val };
-try { fs.writeFileSync(DETECT_FILE, JSON.stringify(detectStore)); } catch (e) {}
+try { fs.writeFileSync(botFile(DETECT_FILE), JSON.stringify(detectStore)); } catch (e) {}
 }
 
 const msgCache = new Map();          // `${jid}|${id}` -> الرسالة الأصلية
 const MSG_CACHE_MAX = 2000;
 const DETECT_MEDIA_MAX = 8 * 1024 * 1024;
-const deletedLog = {};               // jid -> { n, list }
-const editedLog = {};
+const deletedLog = perBot(() => ({}));               // jid -> { n, list }
+const editedLog = perBot(() => ({}));
 const bufferedEntries = [];
 
 const numOf = (v) => v == null ? 0 : (typeof v === 'number' ? v : (typeof v.toNumber === 'function' ? v.toNumber() : (Number(v) || 0)));
@@ -1712,7 +1700,7 @@ function withTimeout(promise, ms) {
 // تشغيل آمن: إذا فشل التشغيل لأي سبب تُعاد المحاولة ولا يبقى البوت متوقفاً
 function runBot(sessionDir = 'arem_new_session', subInfo = null) {
     if (subInfo && subInfo.stopped) return;
-    startBot(sessionDir, subInfo).catch((e) => {
+    runAsBot(subInfo?.number, () => startBot(sessionDir, subInfo)).catch((e) => {
         console.error('تعذر تشغيل البوت، إعادة المحاولة:', e?.message || e);
         setTimeout(() => runBot(sessionDir, subInfo), 5000);
     });
@@ -1943,7 +1931,7 @@ const deleteNow = async (gid, key) => {
 async function claimWarning(gid, msgId) {
     const admins = await getAdmins(gid);
     if (![sock.user?.id, sock.user?.lid].some((id) => id && admins?.has(jidDigits(id)))) await new Promise((r) => setTimeout(r, 2000));
-    const id = `${gid}|${msgId}`;
+    const id = `${botId()}|${gid}|${msgId}`;
     if (claimedWarnings.has(id)) return false;
     claimedWarnings.add(id);
     if (claimedWarnings.size > 5000) claimedWarnings.delete(claimedWarnings.values().next().value);
@@ -1968,7 +1956,7 @@ async function enforceProtection(msg, from, sender) {
     const lowerBody = trimmedBody.toLowerCase();
     const wordsInBody = lowerBody.split(/\s+/);
     const hasBadWord = strictBadWords.some(badWord => wordsInBody.includes(badWord));
-    const spamKind = spamOnce(`${from}|${msg.key.id}`, () => checkSpam(from, sender, message));
+    const spamKind = spamOnce(`${botId()}|${from}|${msg.key.id}`, () => checkSpam(`${botId()}|${from}`, sender, message));
 
     let violationType = '';
     let count = 1;   // إنذار لكل جهة اتصال
@@ -2616,7 +2604,7 @@ if (cmd === 'صورة_الترحيب') {
         }
         const buffer = await downloadMediaMessage({ key: msg.key, message: mediaMsg }, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
         if (!buffer || !buffer.length) throw new Error('empty media');
-        const WELCOME_MEDIA_DIR = './welcome_media';
+        const WELCOME_MEDIA_DIR = botFile('./welcome_media');
         if (!fs.existsSync(WELCOME_MEDIA_DIR)) fs.mkdirSync(WELCOME_MEDIA_DIR, { recursive: true });
         const safeId = String(from).replace(/[^0-9a-zA-Z_-]/g, '_');
         const file = `${WELCOME_MEDIA_DIR}/${safeId}.jpg`;
@@ -2822,11 +2810,11 @@ if (cmd === 'صورة_الزواج') {
         }
         const buffer = await downloadMediaMessage({ key: msg.key, message: mediaMsg }, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
         if (!buffer || !buffer.length) throw new Error('empty media');
-        if (!fs.existsSync(MARRIAGE_MEDIA_DIR)) fs.mkdirSync(MARRIAGE_MEDIA_DIR, { recursive: true });
+        if (!fs.existsSync(botFile(MARRIAGE_MEDIA_DIR))) fs.mkdirSync(botFile(MARRIAGE_MEDIA_DIR), { recursive: true });
         const safeId = String(from).replace(/[^0-9a-zA-Z_-]/g, '_');
         const old = marriageMedia[from];
         if (old?.file && fs.existsSync(old.file)) { try { fs.unlinkSync(old.file); } catch (e) {} }
-        const file = `${MARRIAGE_MEDIA_DIR}/${safeId}.${kind === 'image' ? 'jpg' : 'mp4'}`;
+        const file = `${botFile(MARRIAGE_MEDIA_DIR)}/${safeId}.${kind === 'image' ? 'jpg' : 'mp4'}`;
         fs.writeFileSync(file, buffer);
         marriageMedia[from] = { type: kind, file };
         saveMarriageMedia();
