@@ -1700,6 +1700,8 @@ function withTimeout(promise, ms) {
 }
 
 // تشغيل آمن: إذا فشل التشغيل لأي سبب تُعاد المحاولة ولا يبقى البوت متوقفاً
+const reconnectTries = new Map();   // عدد محاولات إعادة الاتصال لكل جلسة
+
 function runBot(sessionDir = 'arem_new_session', subInfo = null) {
     if (subInfo && subInfo.stopped) return;
     runAsBot(subInfo?.number, () => startBot(sessionDir, subInfo)).catch((e) => {
@@ -1838,8 +1840,17 @@ if (connection === 'close') {
     const statusCode = lastDisconnect?.error?.output?.statusCode;
     console.log('🔄 انقطع الاتصال | الرمز:', statusCode, '|', lastDisconnect?.error?.message || '');
     const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+    clearTimeout(sock.stableTimer);
     if (shouldReconnect) {
-        setTimeout(() => runBot(sessionDir, subInfo), 3000);
+        const tries = reconnectTries.get(sessionDir) || 0;
+        reconnectTries.set(sessionDir, tries + 1);
+        let delay = Math.min(3000 * 2 ** tries, 60000);   // تأخير متزايد حتى لا يحظر واتساب المحاولات المتكررة
+        if (statusCode === DisconnectReason.restartRequired) delay = 1000;
+        if (statusCode === DisconnectReason.connectionReplaced) {
+            delay = 60000;
+            console.log('⚠️ نفس الجلسة تعمل في مكان آخر! أوقف النسخة الثانية من البوت.');
+        }
+        setTimeout(() => runBot(sessionDir, subInfo), delay);
     } else if (subInfo && subInfo.onLoggedOut) {
         subInfo.onLoggedOut();
     }
@@ -1847,6 +1858,7 @@ if (connection === 'close') {
 } else if (connection === 'open') {
     for (const id of [sock.user?.id, sock.user?.lid]) if (id) ownBotIds.add(jidDigits(id));
     console.log('👑 تم الاتصال بالواتساب بنجاح 👑');
+    sock.stableTimer = setTimeout(() => reconnectTries.delete(sessionDir), 60000);   // بعد دقيقة اتصال ثابت
 }
 });
 
