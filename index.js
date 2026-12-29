@@ -493,6 +493,7 @@ const welcomeStore = perBot(() => readRecord(WELCOME_FILE));
 const warnKey = (userJid) => `${pointsScope.getStore() || ''}|${userJid}`;
 // حتى لا تُحسب الرسالة الواحدة أكثر من مرة عند وجود أكثر من بوت في المجموعة
 const ownBotIds = new Set();
+const commandAdminChanges = new Map();   // المجموعة|الإجراء -> وقت تنفيذ .رفع / .ازل
 const adminNotices = new Set();   // إشعار إشراف واحد حتى مع وجود أكثر من بوت في المجموعة
 const claimedWarnings = new Set();
 const spamResults = new Map();
@@ -1925,6 +1926,8 @@ sock.ev.on('group-participants.update', async ({ id, action, participants, autho
         if (sock.isSubBot && (subBotsPaused() || stoppedSubBotGroups.has(id))) return;
         const users = (participants || []).map((p) => (typeof p === 'string' ? p : (p?.id || p?.phoneNumber))).filter(Boolean);
         if (!users.length) return;
+        // التغيير الناتج عن .رفع / .ازل له استمارته الخاصة، فلا نكرر الإشعار
+        if (Date.now() - (commandAdminChanges.get(`${id}|${action}`) || 0) < 15000 && (!author || ownBotIds.has(jidDigits(author)))) return;
         const admins = await getAdmins(id);
         if (![sock.user?.id, sock.user?.lid].some((b) => b && admins?.has(jidDigits(b)))) await new Promise((r) => setTimeout(r, 2000));
         const key = `${id}|${action}|${users.map(jidDigits).sort().join(',')}`;
@@ -2306,7 +2309,7 @@ if (/^خفي\s/.test(cmd)) cmdBase = 'خفي';
 if (!isValidCmd(cmdBase) && !isValidCmd(cmd)) return;    
 
 // البوت الفرعي: رفض أي أمر خاص بالمطور من غير المطور الأساسي وحساب البوت الرئيسي
-if (sock.isSubBot && (DEV_ONLY_COMMANDS.includes(cmdBase) || DEV_ONLY_COMMANDS.includes(cmd)) && !isMainAccount(sender) && !isSenderMainDevMsg) return sendBotMessage(sock, from, { text: '❌ هذا الأمر للمطور الرئيسي فقط!' });
+if (sock.isSubBot && (DEV_ONLY_COMMANDS.includes(cmdBase) || DEV_ONLY_COMMANDS.includes(cmd)) && !isMainAccount(sender) && !isSenderDev) return sendBotMessage(sock, from, { text: '❌ هذا الأمر للمطور الرئيسي فقط!' });
 
 if (commandReactionEnabled) {    
     try {    
@@ -2449,6 +2452,7 @@ if (cmdBase === 'رفع' || cmdBase === 'ترقية') {
     const targetUser = getTargetUser(msg);    
     if (!targetUser) return sendBotMessage(sock, from, { text: '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n📌 تَـنْـبِـيـه\n\n╎ يرجى عمل منشن للشخص المطلوب.\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐' });    
     try {    
+        commandAdminChanges.set(`${from}|promote`, Date.now());
         await sock.groupParticipantsUpdate(from, [targetUser], 'promote');    
         const text = `╭━━━〔 👑 〕━━━╮\n『 تَـرْقِـيَـةٌ إِدَارِيَّـة 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ العضو ↞ @${targetUser.split('@')[0]}\n👑 ⌯ المسؤول ↞ @${sender.split('@')[0]}\n🏆 ⌯ الرتبة الجديدة ↞ مشرف\n✨ ⌯ الحالة ↞ تمت الترقية بنجاح»\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
         return sendBotMessage(sock, from, { text, mentions: [targetUser, sender] });    
@@ -2459,6 +2463,7 @@ if (cmdBase === 'ازل' || cmdBase === 'تنزيل') {
     const targetUser = getTargetUser(msg);    
     if (!targetUser) return sendBotMessage(sock, from, { text: '『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n📌 تَـنْـبِـيـه\n\n╎ يرجى عمل منشن للشخص المطلوب.\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐' });    
     try {    
+        commandAdminChanges.set(`${from}|demote`, Date.now());
         await sock.groupParticipantsUpdate(from, [targetUser], 'demote');    
         const text = `╭━━━〔 ♟️ 〕━━━╮\n『 سَـحْـبُ الـصَّـلَاحِـيَـات 』\n╰━━━〔 ⚜️ 〕━━━╯\n\n«👤 ⌯ العضو ↞ @${targetUser.split('@')[0]}\n👑 ⌯ المسؤول ↞ @${sender.split('@')[0]}\n📉 ⌯ الرتبة السابقة ↞ مشرف\n👤 ⌯ الرتبة الحالية ↞ عضو\n✅ ⌯ الحالة ↞ تمت إزالة الإشراف بنجاح»\n\n❐═━━━═╊⊰🍷⊱╉═━━━═❐\n\n『✦』 𝐸𝓇𝑒𝓃 🍷 𝐵𝑜𝓉 『✦』`;
         return sendBotMessage(sock, from, { text, mentions: [targetUser, sender] });    
