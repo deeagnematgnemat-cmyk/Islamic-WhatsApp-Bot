@@ -2234,7 +2234,7 @@ export async function handleFeatureCommand(ctx) {
     const { sock, msg, from } = ctx;
     const c = {
         ...ctx, args,
-        reply: (text, mentions) => sock.sendMessage(from, { text: ALERT_CMDS.has(name) ? styledAlert(text) : styledFor(AI_FORMS, name, text), ...(mentions ? { mentions } : {}) }, { quoted: msg }),
+        reply: (text, mentions) => sock.sendMessage(from, { text: ALERT_CMDS.has(name) ? (name === 'اغنية' ? styledAlert(text, '🎵', 'أغنية') : styledAlert(text)) : styledFor(AI_FORMS, name, text), ...(mentions ? { mentions } : {}) }, { quoted: msg }),
         media: (content) => sock.sendMessage(from, content, { quoted: msg })
     };
 
