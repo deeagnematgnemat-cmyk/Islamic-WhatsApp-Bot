@@ -4,6 +4,7 @@
 // الإسلامي: .اية_اليوم • .تسبيح • .ختمتي
 // الضحك: .ميم • .اعترف
 // المجموعات: .تقرير_اسبوعي (للمشرفين)   |   المطور: .احصائيات
+import { botFile, eachBot, perBot, readRecord } from './botstore.js';
 import { moreWords } from './moreData.js';
 import fs from 'fs';
 import os from 'os';
@@ -77,8 +78,8 @@ export const _resetSpam = () => spamState.clear();
 
 // ================================================================ الكلمات المحظورة
 const BW_FILE = './banned_words.json';
-let banned = readJson(BW_FILE, {});
-const saveBanned = () => writeJson(BW_FILE, banned);
+let banned = perBot(() => readRecord(BW_FILE));
+const saveBanned = () => writeJson(botFile(BW_FILE), banned);
 const PREFIXES = ['', 'ال', 'و', 'وال', 'ب', 'بال', 'ل', 'لل', 'ك', 'كال', 'ف', 'فال'];
 const BW_MAX = 100;
 
@@ -119,10 +120,11 @@ export const _setBannedForTest = (obj) => { banned = obj; };
 
 // ================================================================ التخزين الخفيف (ذاكرة + حفظ دوري)
 function makeStore(file) {
-    const state = { data: readJson(file, {}), dirty: false };
-    const t = setInterval(() => { if (state.dirty) { state.dirty = false; writeJson(file, state.data); } }, 15000);
+    const state = { data: perBot(() => readRecord(file)), dirty: false };
+    const write = () => writeJson(botFile(file), state.data);
+    const t = setInterval(() => { if (state.dirty) { state.dirty = false; eachBot(write); } }, 15000);
     if (t.unref) t.unref();
-    return { get data() { return state.data; }, touch() { state.dirty = true; }, flush() { state.dirty = false; writeJson(file, state.data); } };
+    return { get data() { return state.data; }, touch() { state.dirty = true; }, flush() { state.dirty = false; write(); } };
 }
 
 // ================================================================ الألعاب: صدق_او_كذب • حروف • حساب_سريع
