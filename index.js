@@ -2,7 +2,7 @@ import { botId, runAsBot, eachBot, botFile, perBot, readRecord } from './botstor
 import { handleMaintenanceCommand, maintenanceCommandNames } from './maintenance.js';
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
 import { styled, styledFor } from './forms.js';
-import { enableDecor, runWithDecor, setDecor, setDecorCommand } from './decor.js';
+import { enableDecor, runWithDecor, setDecorCommand } from './decor.js';
 import { startFormsEdit, handleFormsInput } from './formsEditor.js';
 import * as BaileysNs from '@whiskeysockets/baileys';
 import { gifMedia } from './gifform.js';
@@ -2144,10 +2144,8 @@ if (isSenderDev && !msg.message.reactionMessage && !msg.message.protocolMessage)
 
 if (privateBlocked) return;
 
-if (trimmedBody.startsWith('.')) setDecorCommand(trimmedBody);
-else if (isGroup) setDecor('🤖', 'الذكاء');
+if (trimmedBody.startsWith('.')) setDecorCommand(trimmedBody, msg, sender);
 if (isGroup && !trimmedBody.startsWith('.') && await handleAIReply({ sock, msg, from, sender, trimmedBody })) return;
-if (isGroup && !trimmedBody.startsWith('.')) setDecor('🎮', 'الفعالية');
 if (isGroup && !trimmedBody.startsWith('.') && await handleKingdomAnswer({ sock, msg, from, sender, trimmedBody, bank: animeBank })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleAnimeAnswer({ sock, msg, from, sender, isGroup, trimmedBody, bank: animeBank })) return;
 if (isGroup && !trimmedBody.startsWith('.') && await handleExtrasAnswer({ sock, msg, from, sender, trimmedBody, bank: animeBank, sendBotMessage })) return;
