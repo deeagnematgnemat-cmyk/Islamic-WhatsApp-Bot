@@ -1,3 +1,4 @@
+import { decorate } from './decor.js';
 // ============ .تعديل_الاستمارات : تغيير اسم النقابة وإيموجي النقابة فقط ============
 const MAX_FORMS = 100;
 const IDLE_MS = 30 * 60 * 1000;
@@ -209,7 +210,7 @@ async function finish(sock, from, s, newEmoji) {
     if (noName.length) report += `\n⚠️ لم أجد الاسم القديم في رقم: ${noName.join('، ')}`;
     if (noEmoji.length) report += `\n⚠️ لم أجد إيموجي النقابة في رقم: ${noEmoji.join('، ')}`;
     if (failed.length) report += `\n❌ تعذر إرسال رقم: ${failed.join('، ')}`;
-    await say(sock, from, { text: report });
+    await say(sock, from, { text: decorate(report, '📝', 'تعديل الاستمارات') });
 }
 
 const inner = (m) => m?.ephemeralMessage?.message || m?.viewOnceMessage?.message || m?.viewOnceMessageV2?.message || m?.documentWithCaptionMessage?.message || m;
@@ -226,7 +227,7 @@ export function handleFormsInput({ sock, msg, from, sender, type }) {
     const word = text.trim();
     if (!word) return false;
     const fail = (e) => console.error('خطأ تعديل الاستمارات:', e?.message || e);
-    const reply = (t) => say(sock, from, { text: t }).catch(fail);
+    const reply = (t) => say(sock, from, { text: decorate(t, '📝', 'تعديل الاستمارات') }).catch(fail);
 
     if (/^\.?(الغاء|إلغاء)$/.test(word)) { end(key); reply('🚪 تم إلغاء تعديل الاستمارات.'); return true; }
     if (s.step === 'collect' && /^\.?تم$/.test(word)) {
