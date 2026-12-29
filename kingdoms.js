@@ -1,4 +1,5 @@
 // قسم الممالك: النقابات
+import { botFile, perBot, readRecord } from './botstore.js';
 import fs from 'fs';
 import path from 'path';
 import { generateWAMessageFromContent } from '@whiskeysockets/baileys';
@@ -111,13 +112,10 @@ const GUIDE_TEXT =
 *📊 الترتيب*
 \`.توب_النقابات\` يعرض أعلى 10 نقابات.`;
 
-let data = {};
-try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {
-    if (e.code !== 'ENOENT') console.error('تعذر قراءة بيانات النقابات:', e.message);
-}
+const data = perBot(() => readRecord(FILE));
 const save = () => {
-    fs.mkdirSync(path.dirname(FILE), { recursive: true });
-    fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
+    fs.mkdirSync(path.dirname(botFile(FILE)), { recursive: true });
+    fs.writeFileSync(botFile(FILE), JSON.stringify(data, null, 2));
 };
 
 const num = (j) => String(j || '').split('@')[0].split(':')[0];
