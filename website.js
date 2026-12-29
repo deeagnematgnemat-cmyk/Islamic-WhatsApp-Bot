@@ -161,9 +161,30 @@ ${FX}
 
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
 
+const KINGDOM_FILES = {
+    '/kingdom': ['kingdom.html', 'text/html; charset=utf-8'],
+    '/kingdom/video.mp4': ['kingdom-video.mp4', 'video/mp4'],
+    '/kingdom/eren.jpg': ['kingdom-eren.jpg', 'image/jpeg'],
+    '/kingdom/goku.jpg': ['kingdom-goku.jpg', 'image/jpeg'],
+    '/kingdom/england.jpg': ['kingdom-england.jpg', 'image/jpeg'],
+    '/kingdom/iceland.jpg': ['kingdom-iceland.jpg', 'image/jpeg'],
+};
+
 // ترجع true إذا عالجت الطلب
 export function handleWebsite(req, res, mainNumber, bankData) {
     const url = new URL(req.url, 'http://x');
+    // موقع مملكة ڤينلاند
+    if (req.method === 'GET' && KINGDOM_FILES[url.pathname]) {
+        const [name, type] = KINGDOM_FILES[url.pathname];
+        const data = readFileSync(new URL('./' + name, import.meta.url));
+        const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');   // يحتاجه تشغيل الفيديو على الجوال
+        const start = range ? Number(range[1]) : 0;
+        const end = range && range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+        if (start > end) { res.writeHead(416); res.end(); return true; }
+        res.writeHead(range ? 206 : 200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, ...(range ? { 'Content-Range': `bytes ${start}-${end}/${data.length}` } : {}) });
+        res.end(data.subarray(start, end + 1));
+        return true;
+    }
     if (req.method === 'GET' && url.pathname === '/bank') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(BANK_PAGE);
