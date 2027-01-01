@@ -617,17 +617,29 @@ function editScore(v, variants) {
     return 1;
 }
 
+// عربي وإنجليزي فقط: نستبعد الكتابات الأخرى (هندية وغيرها) والأردو والدول غير المطلوبة
+const OTHER_REGIONS = new Set(['IN', 'PK', 'BD', 'NP', 'LK', 'ID', 'VN', 'TH', 'MM', 'KH', 'RU', 'BR', 'MX', 'ES', 'TR', 'IR', 'FR', 'DE']);
+const OTHER_TAGS = /hindi|hindustan|india|bollywood|urdu|pakistan|bangla|tamil|telugu/i;
+function isArOrEn(v) {
+    const t = String(v.title || '').normalize('NFKC');       // الخطوط المزخرفة تعود حروفاً عادية
+    if (OTHER_REGIONS.has(String(v.region || '').toUpperCase()) || OTHER_TAGS.test(t)) return false;
+    if (/[ٹڈڑںھہۃےۓ]/.test(t)) return false;
+    return !/(?![\p{Script=Latin}\p{Script=Arabic}\p{Script=Common}\p{Script=Inherited}])\p{L}/u.test(t);
+}
+
 async function fetchEdits(name, notes) {
     const { en, variants } = await editNames(name);
     const seen = new Set(), pool = [];
     let failure = null;
+    const rank = { ar: 0, en: 0 };
     const add = (list) => {
         for (const v of list) {
             if (!v.id || !v.url || seen.has(v.id)) continue;
             if (v.duration && (v.duration < 4 || v.duration > 120)) continue;
             const score = editScore(v, variants);
-            if (!score) continue;
-            seen.add(v.id); pool.push({ ...v, score: score / (pool.length + 1) });   // بنفس ترتيب ظهورها في البحث
+            if (!score || !isArOrEn(v)) continue;
+            const lang = /\p{Script=Arabic}/u.test(v.title) ? 'ar' : 'en';
+            seen.add(v.id); pool.push({ ...v, score: score / ++rank[lang] + (lang === 'ar' ? 0.001 : 0) });   // ترتيب البحث، بالتناوب بين العربي والإنجليزي
         }
     };
     // 1) البحث داخل تيك توك
