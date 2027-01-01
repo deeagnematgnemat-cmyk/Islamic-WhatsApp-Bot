@@ -12,7 +12,7 @@ import {
     parseYtInput, isYtId, fmtDuration, fmtViews, _ext
 } from './lib/dl.js';
 import { _test } from './lib/dl.js';
-import { searchTikTok } from './lib/tiktok/search.js';
+import { searchTikTok, hashtagTikTok } from './lib/tiktok/search.js';
 import { downloadTikTok, verifyVideo, isTikTokVideoUrl } from './lib/tiktok/download.js';
 
 const { frame, row, cut } = YT;
@@ -630,6 +630,9 @@ async function fetchEdits(name, notes) {
             seen.add(v.id); pool.push({ ...v, score });
         }
     };
+    // مقاطع هاشتاق الإيديت أولاً (#gojoedit مثلاً)
+    add(await hashtagTikTok(`${en} edit`, notes));
+    await sleepMs(1300);
     // 1) البحث داخل تيك توك
     const queries = [...new Set([`${en} edit`, `${name} edit`, `${name} ايدت`].map((q) => q.toLowerCase()))];
     for (let i = 0; i < queries.length; i++) {
