@@ -13,6 +13,7 @@ import {
 } from './lib/dl.js';
 import { _test } from './lib/dl.js';
 import { searchTikTok, hashtagTikTok } from './lib/tiktok/search.js';
+import { resolveNames, collectEdits, order, remember } from './lib/tiktok/edits.js';
 import { downloadTikTok, verifyVideo, isTikTokVideoUrl } from './lib/tiktok/download.js';
 
 const { frame, row, cut } = YT;
@@ -594,14 +595,12 @@ async function webSearchTikTok(query, notes) {
 
 // ---------------------------------------------------------------- ايدت: أفضل 3 إيديتات من تيك توك حصراً
 const EDITS_COUNT = 3;
-const EDIT_WORDS = /edit|amv|[اإ]ي?دي?ت|تصميم/i;
 // أسماء تخطئ فيها الترجمة الآلية غالباً
 const EDIT_NAMES = {
     'غوجو': ['gojo'], 'ليفاي': ['levi'], 'ايرين': ['eren'], 'غوكو': ['goku'], 'ناروتو': ['naruto'],
     'ميسي': ['messi'], 'كريستيانو رونالدو': ['cristiano ronaldo', 'ronaldo', 'cr7']
 };
 const normText = (s) => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
-const squash = (s) => normText(s).replace(/[^\p{L}\p{N}]/gu, '');
 
 async function editNames(name) {
     const known = EDIT_NAMES[normText(name)];
@@ -609,65 +608,27 @@ async function editNames(name) {
     return { en: en || name, variants: [...new Set([name, en, ...(known || [])].filter(Boolean))] };
 }
 
-// المقطع مقبول إذا كان وصفه يذكر الاسم (البحث نفسه عن الإيديتات)
-function editScore(v, variants) {
-    const title = squash(v.title);
-    const named = variants.some((n) => normText(n).split(/\s+/).map(squash).filter(Boolean).every((w) => title.includes(w)));
-    if (!named) return 0;
-    return 1;
-}
-
-// عربي وإنجليزي فقط: نستبعد الكتابات الأخرى (هندية وغيرها) والأردو والدول غير المطلوبة
-const OTHER_REGIONS = new Set(['IN', 'PK', 'BD', 'NP', 'LK', 'ID', 'VN', 'TH', 'MM', 'KH', 'RU', 'BR', 'MX', 'ES', 'TR', 'IR', 'FR', 'DE']);
-const OTHER_TAGS = /hindi|hindustan|india|bollywood|urdu|pakistan|bangla|tamil|telugu/i;
-function isArOrEn(v) {
-    const t = String(v.title || '').normalize('NFKC');       // الخطوط المزخرفة تعود حروفاً عادية
-    if (OTHER_REGIONS.has(String(v.region || '').toUpperCase()) || OTHER_TAGS.test(t)) return false;
-    if (/[ٹڈڑںھہۃےۓ]/.test(t)) return false;
-    return !/(?![\p{Script=Latin}\p{Script=Arabic}\p{Script=Common}\p{Script=Inherited}])\p{L}/u.test(t);
-}
-
 async function fetchEdits(name, notes) {
-    const { en, variants } = await editNames(name);
-    const seen = new Set(), pool = [];
-    let failure = null;
-    const rank = { ar: 0, en: 0 };
-    const add = (list) => {
-        for (const v of list) {
-            if (!v.id || !v.url || seen.has(v.id)) continue;
-            if (v.duration && (v.duration < 4 || v.duration > 120)) continue;
-            const score = editScore(v, variants);
-            if (!score || !isArOrEn(v)) continue;
-            const lang = /\p{Script=Arabic}/u.test(v.title) ? 'ar' : 'en';
-            seen.add(v.id); pool.push({ ...v, score: score / ++rank[lang] + (lang === 'ar' ? 0.001 : 0) });   // ترتيب البحث، بالتناوب بين العربي والإنجليزي
-        }
-    };
-    // 1) البحث داخل تيك توك
-    const queries = [...new Set([`${en} edit`, `${name} edit`, `${name} ايدت`].map((q) => q.toLowerCase()))];
-    for (let i = 0; i < queries.length; i++) {
-        if (i) await sleepMs(1300);                                   // tikwm يحدّد طلباً تقريباً كل ثانية
-        const { videos, failure: f } = await searchTikTok(queries[i], notes, { popular: true });
-        add(videos);
-        failure = f;
-        if (failure) break;                                           // لا نكرر على مصدر فشل
+    const { en } = await editNames(name);
+    const names = await resolveNames(name, en);
+    const known = EDIT_NAMES[normText(name)];
+    if (known) names.variants = [...new Set([...names.variants, ...known])];
+    const { pool, failure } = await collectEdits({
+        input: name, names, notes, hashtag: hashtagTikTok,
+        search: (q, n) => searchTikTok(q, n, { popular: true })
+    });
+    const key = normText(names.main);
+    const got = [], hashes = new Set();
+    for (const v of order(key, pool)) {
+        if (got.length >= EDITS_COUNT) break;
+        // الروابط المحذوفة أو الخاصة أو التالفة تُتجاوز
+        const buf = await getEditBuf({ ...v, play: v.hd || v.play }, notes);
+        if (!buf) continue;
+        const hash = createHash('sha1').update(buf).digest('hex');
+        if (hashes.has(hash)) continue;
+        hashes.add(hash); got.push({ v, buf });
     }
-    // احتياط بعد نتائج البحث: مقاطع هاشتاق الإيديت (#gojoedit مثلاً)
-    if (pool.length < EDITS_COUNT * 3) add(await hashtagTikTok(`${en} edit`, notes));
-    const got = [], tried = new Set(), hashes = new Set();
-    const harvest = async () => {
-        const fresh = pool.filter((v) => !tried.has(v.id)).sort((a, b) => b.score - a.score);
-        for (const v of fresh) {
-            if (got.length >= EDITS_COUNT) break;
-            tried.add(v.id);
-            // الروابط المحذوفة أو الخاصة أو التالفة تُتجاوز
-            const buf = await getEditBuf({ ...v, play: v.hd || v.play }, notes);
-            if (!buf) continue;
-            const hash = createHash('sha1').update(buf).digest('hex');
-            if (hashes.has(hash)) continue;
-            hashes.add(hash); got.push({ v, buf });
-        }
-    };
-    await harvest();
+    remember(key, got.map(({ v }) => v.id));
     notes.fail = failure; notes.found = pool.length;
     return got;
 }
