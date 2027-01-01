@@ -609,12 +609,12 @@ async function editNames(name) {
     return { en: en || name, variants: [...new Set([name, en, ...(known || [])].filter(Boolean))] };
 }
 
-// المقطع مقبول فقط إذا كان وصفه يذكر الاسم ويدل على أنه إيديت
+// المقطع مقبول إذا كان وصفه يذكر الاسم (البحث نفسه عن الإيديتات)
 function editScore(v, variants) {
     const title = squash(v.title);
     const named = variants.some((n) => normText(n).split(/\s+/).map(squash).filter(Boolean).every((w) => title.includes(w)));
-    if (!named || !EDIT_WORDS.test(v.title)) return 0;
-    return 1 + (v.likes || 0) * 10 + (v.plays || 0);        // الأكثر شهرة: اللايكات ثم المشاهدات
+    if (!named) return 0;
+    return 1;
 }
 
 async function fetchEdits(name, notes) {
@@ -627,12 +627,9 @@ async function fetchEdits(name, notes) {
             if (v.duration && (v.duration < 4 || v.duration > 120)) continue;
             const score = editScore(v, variants);
             if (!score) continue;
-            seen.add(v.id); pool.push({ ...v, score });
+            seen.add(v.id); pool.push({ ...v, score: score / (pool.length + 1) });   // بنفس ترتيب ظهورها في البحث
         }
     };
-    // مقاطع هاشتاق الإيديت أولاً (#gojoedit مثلاً)
-    add(await hashtagTikTok(`${en} edit`, notes));
-    await sleepMs(1300);
     // 1) البحث داخل تيك توك
     const queries = [...new Set([`${en} edit`, `${name} edit`, `${name} ايدت`].map((q) => q.toLowerCase()))];
     for (let i = 0; i < queries.length; i++) {
@@ -642,6 +639,8 @@ async function fetchEdits(name, notes) {
         failure = f;
         if (failure) break;                                           // لا نكرر على مصدر فشل
     }
+    // احتياط بعد نتائج البحث: مقاطع هاشتاق الإيديت (#gojoedit مثلاً)
+    if (pool.length < EDITS_COUNT * 3) add(await hashtagTikTok(`${en} edit`, notes));
     const got = [], tried = new Set(), hashes = new Set();
     const harvest = async () => {
         const fresh = pool.filter((v) => !tried.has(v.id)).sort((a, b) => b.score - a.score);
