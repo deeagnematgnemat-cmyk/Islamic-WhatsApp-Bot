@@ -614,8 +614,7 @@ function editScore(v, variants) {
     const title = squash(v.title);
     const named = variants.some((n) => normText(n).split(/\s+/).map(squash).filter(Boolean).every((w) => title.includes(w)));
     if (!named || !EDIT_WORDS.test(v.title)) return 0;
-    const exact = variants.some((n) => title.includes(squash(n) + 'edit')) ? 2 : 0;
-    return 10 + exact + Math.log10((v.plays || 0) + 1);      // المطابقة ثم الشعبية
+    return 1 + (v.likes || 0) * 10 + (v.plays || 0);        // الأكثر شهرة: اللايكات ثم المشاهدات
 }
 
 async function fetchEdits(name, notes) {
@@ -635,10 +634,10 @@ async function fetchEdits(name, notes) {
     const queries = [...new Set([`${en} edit`, `${name} edit`, `${name} ايدت`].map((q) => q.toLowerCase()))];
     for (let i = 0; i < queries.length; i++) {
         if (i) await sleepMs(1300);                                   // tikwm يحدّد طلباً تقريباً كل ثانية
-        const { videos, failure: f } = await searchTikTok(queries[i], notes);
+        const { videos, failure: f } = await searchTikTok(queries[i], notes, { popular: true });
         add(videos);
         failure = f;
-        if (failure || pool.length >= EDITS_COUNT * 3) break;         // لا نكرر على مصدر فشل ولا نطلب فوق الحاجة
+        if (failure) break;                                           // لا نكرر على مصدر فشل
     }
     const got = [], tried = new Set(), hashes = new Set();
     const harvest = async () => {
